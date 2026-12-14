@@ -43,14 +43,9 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
    composer run dev
    ```
 
-## Default Seeded Accounts
+## Default Seeded Account
 
-All seeded accounts use password: `password`
-
-- **Owner**: `admin` (`admin@taskflow.local`)
-- **Manager**: `sarah` (`sarah@taskflow.local`)
-- **Member**: `mark` (`mark@taskflow.local`)
-- **Viewer**: `peter` (`peter@taskflow.local`)
+- **Owner**: `jed@cyberwrath.tech` (username: `jed`, password: `password`)
 
 ## Running Tests
 

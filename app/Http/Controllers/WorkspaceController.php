@@ -14,6 +14,7 @@ use App\Support\WorkspaceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -188,7 +189,20 @@ class WorkspaceController extends Controller
             'expires_at' => now()->addDays(7),
         ]);
 
-        return back()->with('success', "Invitation created for {$invitation->email}.");
+        $acceptUrl = route('invitations.accept', $invitation->token);
+        try {
+            Mail::raw(
+                "You have been invited by {$request->user()->name} to join {$workspace->name} as {$invitation->role_name}.\n\nAccept your invitation: {$acceptUrl}",
+                function ($message) use ($invitation, $workspace) {
+                    $message->to($invitation->email)
+                        ->subject("Invitation to join {$workspace->name} on CyberWrath Projects");
+                }
+            );
+        } catch (\Throwable) {
+            // Keep invitation link available in Workspace Settings even if SMTP rejects a recipient.
+        }
+
+        return back()->with('success', "Invitation sent to {$invitation->email}.");
     }
 
     public function acceptInvitation(Request $request, string $token, WorkspaceService $workspaceService): RedirectResponse

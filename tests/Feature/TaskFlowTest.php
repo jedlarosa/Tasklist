@@ -6,10 +6,13 @@ use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
 use App\Services\WorkspaceService;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -18,7 +21,9 @@ beforeEach(function () {
     $this->withoutVite();
 });
 
-test('user can register, receive a default workspace, and log out', function () {
+test('user can register, receive a default workspace, verify email, and log out', function () {
+    Notification::fake();
+
     $this->post('/register', [
         'name' => 'Jane Doe',
         'username' => 'janedoe',
@@ -26,11 +31,20 @@ test('user can register, receive a default workspace, and log out', function () 
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'workspace_name' => 'Jane Team',
-    ])->assertRedirect('/dashboard');
+    ])->assertRedirect('/email/verify');
 
     $this->assertAuthenticated();
     $user = User::where('email', 'jane@example.com')->firstOrFail();
     expect($user->currentWorkspace->name)->toBe('Jane Team');
+    Notification::assertSentTo($user, VerifyEmail::class);
+
+    $verifyUrl = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+        'id' => $user->id,
+        'hash' => sha1($user->email),
+    ]);
+
+    $this->actingAs($user)->get($verifyUrl)->assertRedirect('/dashboard');
+    expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
 
     $this->post('/logout')->assertRedirect('/');
     $this->assertGuest();

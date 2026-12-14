@@ -7,6 +7,7 @@ use App\Http\Resources\UserSummaryResource;
 use App\Models\User;
 use App\Services\WorkspaceService;
 use App\Support\WorkspaceContext;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -41,6 +42,8 @@ class AuthController extends Controller
             return $user;
         });
 
+        event(new Registered($user));
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
@@ -64,6 +67,8 @@ class AuthController extends Controller
 
         /** @var User $user */
         $user = $request->user();
+        event(new Registered($user));
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([

@@ -57,6 +57,7 @@ class HandleInertiaRequests extends Middleware
                     'username' => $user->username,
                     'email' => $user->email,
                     'role' => $user->role,
+                    'email_verified_at' => $user->email_verified_at?->toISOString(),
                     'profile_picture' => $user->profile_picture,
                     'current_workspace_id' => $user->current_workspace_id,
                 ] : null,

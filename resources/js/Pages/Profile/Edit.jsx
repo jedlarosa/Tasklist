@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import FlashMessage from '../../Components/FlashMessage';
 
@@ -20,7 +20,18 @@ export default function Edit({ user }) {
       <Head title="Profile Settings" />
       <main className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-6">
         <FlashMessage />
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Profile Settings</h1>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Profile Settings</h1>
+          {!user.email_verified_at && (
+            <button
+              type="button"
+              onClick={() => router.post('/email/verification-notification')}
+              className="rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-600"
+            >
+              Send Verification Email
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <form
