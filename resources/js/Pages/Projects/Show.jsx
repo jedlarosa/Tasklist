@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
@@ -23,12 +23,16 @@ export default function Show({
   const statuses = workspace?.current?.statuses || [];
 
   const [tasks, setTasks] = useState(initialTasks);
+  useEffect(() => {
+    setTasks(initialTasks);
+  }, [initialTasks]);
   const [viewMode, setViewMode] = useState(initialView);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaultStatus, setCreateDefaultStatus] = useState(null);
   const [listModalOpen, setListModalOpen] = useState(false);
   const [membersModalOpen, setMembersModalOpen] = useState(false);
+  const [editProjectOpen, setEditProjectOpen] = useState(false);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -41,6 +45,13 @@ export default function Show({
 
   const listForm = useForm({ name: '', description: '' });
   const memberForm = useForm({ user_id: '', role: 'member' });
+  const projectForm = useForm({
+    name: project.name || '',
+    description: project.description || '',
+    color: project.color || '#465fff',
+    status: project.status || 'active',
+    is_archived: Boolean(project.is_archived),
+  });
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
@@ -124,6 +135,15 @@ export default function Show({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {projectPermissions.can_edit_project && (
+              <button
+                type="button"
+                onClick={() => setEditProjectOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <IconSettings className="h-4 w-4" /> Project Settings
+              </button>
+            )}
             {projectPermissions.can_manage_members && (
               <button
                 type="button"
@@ -350,8 +370,79 @@ export default function Show({
         currentUser={auth?.user}
         onClose={() => setSelectedTaskId(null)}
         onTaskUpdated={handleTaskUpdated}
+        onTaskCreated={handleTaskCreated}
         onTaskDeleted={handleTaskDeleted}
       />
+
+      {/* Project Settings Modal */}
+      {editProjectOpen && (
+        <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-[#111827]">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Project Settings</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                projectForm.put(`/projects/${project.id}`, { onSuccess: () => setEditProjectOpen(false) });
+              }}
+              className="mt-4 space-y-3"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Name</label>
+                <input
+                  type="text"
+                  required
+                  value={projectForm.data.name}
+                  onChange={(e) => projectForm.setData('name', e.target.value)}
+                  className="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Status</label>
+                <select
+                  value={projectForm.data.status}
+                  onChange={(e) => projectForm.setData('status', e.target.value)}
+                  className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                >
+                  <option value="active">Active</option>
+                  <option value="on_hold">On Hold</option>
+                  <option value="completed">Completed</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => router.post(`/projects/${project.id}/template`, { name: `${project.name} Template` })}
+                  className="text-xs font-medium text-brand-500 hover:underline"
+                >
+                  Save as Template
+                </button>
+                {projectPermissions.can_delete_project && (
+                  <button
+                    type="button"
+                    onClick={() => confirm('Delete this project?') && router.delete(`/projects/${project.id}`)}
+                    className="text-xs font-medium text-red-500 hover:underline"
+                  >
+                    Delete Project
+                  </button>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditProjectOpen(false)}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700 dark:text-gray-300"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* New List Modal */}
       {listModalOpen && (

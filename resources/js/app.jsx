@@ -4,7 +4,7 @@ import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 import { ThemeProvider } from './lib/ThemeContext';
 
-const appName = import.meta.env.VITE_APP_NAME || 'TaskFlow';
+const appName = import.meta.env.VITE_APP_NAME || 'CyberWrath Projects';
 
 createInertiaApp({
   title: (title) => (title ? `${title} | ${appName}` : appName),

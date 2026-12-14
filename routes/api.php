@@ -56,6 +56,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/tasks/{task}', [TaskController::class, 'show']);
     Route::put('/tasks/{task}', [TaskController::class, 'update']);
     Route::delete('/tasks/{task}', [TaskController::class, 'destroy']);
+    Route::post('/tasks/{task}/duplicate', [TaskController::class, 'duplicate']);
     Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
     Route::patch('/tasks/{task}/priority', [TaskController::class, 'updatePriority']);
     Route::put('/tasks/{task}/assignees', [TaskController::class, 'updateAssignees']);

@@ -11,10 +11,12 @@ export default function Workspace({
   allPermissions = [],
   statuses = [],
 }) {
-  const { workspace } = usePage().props;
+  const { auth, workspace } = usePage().props;
   const permissions = workspace?.permissions || [];
   const canManageMembers = permissions.includes('manage_workspace_members');
   const canManageSettings = permissions.includes('manage_workspace_settings');
+  const isOwner = workspaceDetails.owner_id === auth?.user?.id;
+  const [transferUserId, setTransferUserId] = useState('');
 
   const [tab, setTab] = useState('general');
 
@@ -118,6 +120,39 @@ export default function Workspace({
                 </button>
               )}
             </form>
+
+            {isOwner && (
+              <div className="space-y-4 rounded-2xl border border-red-200 bg-red-50/40 p-6 dark:border-red-500/20 dark:bg-red-500/5">
+                <h2 className="text-base font-semibold text-red-700 dark:text-red-400">Ownership & Danger Zone</h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={transferUserId}
+                    onChange={(e) => setTransferUserId(e.target.value)}
+                    className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">Select member to transfer ownership...</option>
+                    {members.filter((m) => m.user_id !== workspaceDetails.owner_id).map((m) => (
+                      <option key={m.user_id} value={m.user_id}>{m.user?.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!transferUserId}
+                    onClick={() => router.post(`/workspaces/${workspaceDetails.id}/transfer`, { user_id: Number(transferUserId) })}
+                    className="h-9 rounded-lg border border-amber-500 px-3 text-xs font-semibold text-amber-600 hover:bg-amber-50 disabled:opacity-40 dark:text-amber-400"
+                  >
+                    Transfer Ownership
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => confirm('Delete this workspace and all its projects?') && router.delete(`/workspaces/${workspaceDetails.id}`)}
+                    className="ml-auto h-9 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700"
+                  >
+                    Delete Workspace
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

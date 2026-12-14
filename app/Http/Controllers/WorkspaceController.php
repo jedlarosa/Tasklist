@@ -126,6 +126,41 @@ class WorkspaceController extends Controller
         return redirect()->route('dashboard')->with('success', 'Workspace deleted.');
     }
 
+    public function transferOwnership(
+        Request $request,
+        Workspace $workspace,
+        PermissionService $permissionService,
+        ActivityLogger $logger
+    ): RedirectResponse {
+        abort_if($workspace->owner_id !== $request->user()->id, 403);
+
+        $validated = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+        ]);
+
+        $newOwner = User::findOrFail($validated['user_id']);
+        $newMember = WorkspaceMember::where('workspace_id', $workspace->id)
+            ->where('user_id', $newOwner->id)
+            ->firstOrFail();
+
+        $oldMember = WorkspaceMember::where('workspace_id', $workspace->id)
+            ->where('user_id', $request->user()->id)
+            ->first();
+
+        $workspace->update(['owner_id' => $newOwner->id]);
+        $newMember->update(['role_name' => 'Owner']);
+        $permissionService->assignWorkspaceRole($newOwner, $workspace, 'Owner');
+
+        if ($oldMember) {
+            $oldMember->update(['role_name' => 'Admin']);
+            $permissionService->assignWorkspaceRole($request->user(), $workspace, 'Admin');
+        }
+
+        $logger->log($workspace->id, null, null, $request->user(), 'ownership_transferred', "Transferred ownership to {$newOwner->name}");
+
+        return back()->with('success', "Ownership transferred to {$newOwner->name}.");
+    }
+
     public function invite(Request $request, Workspace $workspace, WorkspaceService $workspaceService): RedirectResponse
     {
         Gate::authorize('manageMembers', $workspace);

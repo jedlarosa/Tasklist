@@ -3,20 +3,21 @@ import axios from 'axios';
 import { IconClose, IconMessage, IconPaperclip, IconPlus, IconTrash } from '../Icons';
 
 const PRIORITIES = [
-  { value: 'urgent', label: 'Urgent', cls: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300' },
-  { value: 'high', label: 'High', cls: 'bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300' },
-  { value: 'normal', label: 'Normal', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
-  { value: 'low', label: 'Low', cls: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
+  { value: 'urgent', label: 'Urgent' },
+  { value: 'high', label: 'High' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'low', label: 'Low' },
 ];
 
 export default function TaskDetailDrawer({
   taskId,
   statuses = [],
   workspaceMembers = [],
-  tags = [],
+  tags: initialTags = [],
   currentUser,
   onClose,
   onTaskUpdated,
+  onTaskCreated,
   onTaskDeleted,
 }) {
   const [task, setTask] = useState(null);
@@ -25,7 +26,15 @@ export default function TaskDetailDrawer({
   const [description, setDescription] = useState('');
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentBody, setEditingCommentBody] = useState('');
+  const [availableTags, setAvailableTags] = useState(initialTags);
+  const [newTagName, setNewTagName] = useState('');
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    setAvailableTags(initialTags);
+  }, [initialTags]);
 
   const loadTask = async () => {
     if (!taskId) return;
@@ -87,6 +96,21 @@ export default function TaskDetailDrawer({
     await updateField({ tag_ids: nextIds });
   };
 
+  const createInlineTag = async (e) => {
+    e.preventDefault();
+    if (!newTagName.trim()) return;
+    const res = await axios.post('/api/tags', { name: newTagName.trim(), color: '#465fff' });
+    const createdTag = res.data.data;
+    if (!availableTags.some((t) => t.id === createdTag.id)) {
+      setAvailableTags((prev) => [...prev, createdTag]);
+    }
+    const currentIds = (task.tags || []).map((t) => t.id);
+    if (!currentIds.includes(createdTag.id)) {
+      await updateField({ tag_ids: [...currentIds, createdTag.id] });
+    }
+    setNewTagName('');
+  };
+
   const addSubtask = async (e) => {
     e.preventDefault();
     if (!subtaskTitle.trim()) return;
@@ -110,6 +134,14 @@ export default function TaskDetailDrawer({
     if (!commentBody.trim()) return;
     await axios.post(`/api/tasks/${task.id}/comments`, { body: commentBody.trim() });
     setCommentBody('');
+    await loadTask();
+  };
+
+  const saveCommentEdit = async (commentId) => {
+    if (!editingCommentBody.trim()) return;
+    await axios.put(`/api/comments/${commentId}`, { body: editingCommentBody.trim() });
+    setEditingCommentId(null);
+    setEditingCommentBody('');
     await loadTask();
   };
 
@@ -139,6 +171,17 @@ export default function TaskDetailDrawer({
     await loadTask();
   };
 
+  const duplicateTask = async () => {
+    const res = await axios.post(`/api/tasks/${task.id}/duplicate`);
+    onTaskCreated?.(res.data.data);
+  };
+
+  const archiveTask = async () => {
+    await axios.put(`/api/tasks/${task.id}`, { is_archived: true });
+    onTaskDeleted?.(task.id);
+    onClose();
+  };
+
   const deleteTask = async () => {
     if (!confirm('Delete this task permanently?')) return;
     await axios.delete(`/api/tasks/${task.id}`);
@@ -147,13 +190,13 @@ export default function TaskDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-999999 flex justify-end bg-black/40 backdrop-blur-[1px]">
-      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:border-l dark:border-gray-800 dark:bg-gray-900">
+    <div className="fixed inset-0 z-999999 flex justify-end bg-black/50 backdrop-blur-[2px]">
+      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:border-l dark:border-gray-800 dark:bg-[#0f172a]">
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 dark:border-gray-800">
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             {task?.project && (
-              <span className="inline-flex items-center gap-1.5 font-medium text-gray-700 dark:text-gray-300">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-gray-700 dark:text-gray-200">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: task.project.color }} />
                 {task.project.name}
               </span>
@@ -165,16 +208,32 @@ export default function TaskDetailDrawer({
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {task && (
-              <button
-                type="button"
-                onClick={deleteTask}
-                className="rounded-lg p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-                title="Delete task"
-              >
-                <IconTrash />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={duplicateTask}
+                  className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  Duplicate
+                </button>
+                <button
+                  type="button"
+                  onClick={archiveTask}
+                  className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  Archive
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteTask}
+                  className="rounded-lg p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+                  title="Delete task"
+                >
+                  <IconTrash />
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -191,19 +250,18 @@ export default function TaskDetailDrawer({
           <div className="flex flex-1 items-center justify-center text-sm text-gray-500">Loading task...</div>
         ) : (
           <div className="flex-1 space-y-6 overflow-y-auto p-6">
-            {/* Title */}
             <div>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => title.trim() && title !== task.title && updateField({ title: title.trim() })}
-                className="w-full rounded-lg border border-transparent bg-transparent text-xl font-bold text-gray-900 focus:border-gray-300 focus:px-2 focus:py-1 focus:outline-hidden dark:text-white dark:focus:border-gray-700"
+                className="w-full rounded-xl border border-transparent bg-transparent text-xl font-bold text-gray-900 focus:border-gray-300 focus:px-2.5 focus:py-1 focus:outline-hidden dark:text-white dark:focus:border-gray-700"
               />
             </div>
 
             {/* Meta Grid */}
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-gray-200 bg-gray-50/60 p-4 sm:grid-cols-2 dark:border-gray-800 dark:bg-gray-800/40">
+            <div className="grid grid-cols-1 gap-4 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 sm:grid-cols-3 dark:border-gray-800 dark:bg-white/[0.02]">
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Status</label>
                 <select
@@ -235,6 +293,16 @@ export default function TaskDetailDrawer({
               </div>
 
               <div>
+                <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Due Date</label>
+                <input
+                  type="date"
+                  value={task.due_date || ''}
+                  onChange={(e) => updateField({ due_date: e.target.value || null })}
+                  className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                />
+              </div>
+
+              <div>
                 <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Start Date</label>
                 <input
                   type="date"
@@ -245,11 +313,25 @@ export default function TaskDetailDrawer({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Due Date</label>
+                <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Est. Minutes</label>
                 <input
-                  type="date"
-                  value={task.due_date || ''}
-                  onChange={(e) => updateField({ due_date: e.target.value || null })}
+                  type="number"
+                  min={0}
+                  defaultValue={task.estimated_minutes ?? ''}
+                  onBlur={(e) => updateField({ estimated_minutes: e.target.value ? Number(e.target.value) : null })}
+                  placeholder="e.g. 120"
+                  className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Actual Minutes</label>
+                <input
+                  type="number"
+                  min={0}
+                  defaultValue={task.actual_minutes ?? ''}
+                  onBlur={(e) => updateField({ actual_minutes: e.target.value ? Number(e.target.value) : null })}
+                  placeholder="e.g. 90"
                   className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                 />
               </div>
@@ -284,32 +366,39 @@ export default function TaskDetailDrawer({
               </div>
             </div>
 
-            {/* Tags */}
-            {tags.length > 0 && (
-              <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  Tags
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {tags.map((tag) => {
-                    const active = (task.tags || []).some((t) => t.id === tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => toggleTag(tag.id)}
-                        className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
-                          active ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : 'opacity-65 hover:opacity-100'
-                        }`}
-                        style={{ backgroundColor: `${tag.color}20`, color: tag.color }}
-                      >
-                        {tag.name}
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Tags + Inline Create */}
+            <div>
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                Tags
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {availableTags.map((tag) => {
+                  const active = (task.tags || []).some((t) => t.id === tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      onClick={() => toggleTag(tag.id)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                        active ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : 'opacity-60 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: `${tag.color}20`, color: tag.color }}
+                    >
+                      {tag.name}
+                    </button>
+                  );
+                })}
+                <form onSubmit={createInlineTag} className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={newTagName}
+                    onChange={(e) => setNewTagName(e.target.value)}
+                    placeholder="+ New tag"
+                    className="h-7 w-24 rounded-full border border-dashed border-gray-300 bg-transparent px-2.5 text-xs focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
+                  />
+                </form>
               </div>
-            )}
+            </div>
 
             {/* Description */}
             <div>
@@ -328,16 +417,14 @@ export default function TaskDetailDrawer({
 
             {/* Subtasks */}
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  Subtasks ({task.subtasks?.length || 0})
-                </label>
-              </div>
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                Subtasks ({task.subtasks?.length || 0})
+              </label>
               <div className="space-y-1.5">
                 {(task.subtasks || []).map((sub) => (
                   <div
                     key={sub.id}
-                    className="flex items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                    className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
                   >
                     <label className="flex cursor-pointer items-center gap-2.5">
                       <input
@@ -360,11 +447,11 @@ export default function TaskDetailDrawer({
                   value={subtaskTitle}
                   onChange={(e) => setSubtaskTitle(e.target.value)}
                   placeholder="Add a subtask..."
-                  className="h-9 flex-1 rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
+                  className="h-9 flex-1 rounded-xl border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-lg bg-gray-900 px-3 text-xs font-medium text-white hover:bg-gray-800 dark:bg-brand-500 dark:hover:bg-brand-600"
+                  className="inline-flex items-center gap-1 rounded-xl bg-gray-900 px-3 text-xs font-medium text-white hover:bg-gray-800 dark:bg-brand-500 dark:hover:bg-brand-600"
                 >
                   <IconPlus className="h-3.5 w-3.5" /> Add
                 </button>
@@ -377,7 +464,7 @@ export default function TaskDetailDrawer({
                 <label className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                   <IconPaperclip className="h-3.5 w-3.5" /> Attachments ({task.attachments?.length || 0})
                 </label>
-                <label className="cursor-pointer text-xs font-medium text-brand-500 hover:underline">
+                <label className="cursor-pointer text-xs font-semibold text-brand-500 hover:underline">
                   {uploading ? 'Uploading...' : '+ Upload file'}
                   <input type="file" className="hidden" onChange={uploadAttachment} disabled={uploading} />
                 </label>
@@ -386,7 +473,7 @@ export default function TaskDetailDrawer({
                 {(task.attachments || []).map((att) => (
                   <div
                     key={att.id}
-                    className="flex items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-xs dark:border-gray-800"
+                    className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-xs dark:border-gray-800"
                   >
                     <a
                       href={att.download_url}
@@ -419,11 +506,11 @@ export default function TaskDetailDrawer({
                   value={commentBody}
                   onChange={(e) => setCommentBody(e.target.value)}
                   placeholder="Write a comment... Use @username to mention"
-                  className="h-10 flex-1 rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
+                  className="h-10 flex-1 rounded-xl border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600"
+                  className="rounded-xl bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600"
                 >
                   Post
                 </button>
@@ -434,19 +521,59 @@ export default function TaskDetailDrawer({
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-gray-900 dark:text-white">{c.user?.name}</span>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-400">{new Date(c.created_at).toLocaleString()}</span>
+                        <span className="text-xs text-gray-400">
+                          {new Date(c.created_at).toLocaleString()}
+                          {c.edited_at ? ' (edited)' : ''}
+                        </span>
                         {currentUser?.id === c.user?.id && (
-                          <button
-                            type="button"
-                            onClick={() => deleteComment(c.id)}
-                            className="text-gray-400 hover:text-red-500"
-                          >
-                            <IconTrash className="h-3.5 w-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCommentId(c.id);
+                                setEditingCommentBody(c.body);
+                              }}
+                              className="text-xs text-brand-500 hover:underline"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteComment(c.id)}
+                              className="text-gray-400 hover:text-red-500"
+                            >
+                              <IconTrash className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-gray-700 dark:text-gray-300">{c.body}</p>
+                    {editingCommentId === c.id ? (
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          type="text"
+                          value={editingCommentBody}
+                          onChange={(e) => setEditingCommentBody(e.target.value)}
+                          className="h-9 flex-1 rounded-lg border border-gray-300 bg-transparent px-2.5 text-sm dark:border-gray-700 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => saveCommentEdit(c.id)}
+                          className="rounded-lg bg-brand-500 px-3 text-xs font-medium text-white"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCommentId(null)}
+                          className="rounded-lg border border-gray-300 px-2.5 text-xs dark:border-gray-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-1 whitespace-pre-wrap text-gray-700 dark:text-gray-300">{c.body}</p>
+                    )}
                   </div>
                 ))}
               </div>

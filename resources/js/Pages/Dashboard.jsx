@@ -1,6 +1,7 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '../Layouts/AuthenticatedLayout';
 import FlashMessage from '../Components/FlashMessage';
+import ApexChart from '../Components/ApexChart';
 
 export default function Dashboard({
   stats = {},
@@ -15,14 +16,23 @@ export default function Dashboard({
   const { auth, workspace } = usePage().props;
 
   const statCards = [
-    { label: 'Total Tasks', value: stats.total ?? 0, accent: 'text-gray-900 dark:text-white' },
-    { label: 'Completed', value: stats.completed ?? 0, accent: 'text-emerald-600 dark:text-emerald-400' },
-    { label: 'In Progress', value: stats.in_progress ?? 0, accent: 'text-brand-500' },
-    { label: 'Overdue', value: stats.overdue ?? 0, accent: 'text-red-500' },
-    { label: 'Due Today', value: stats.due_today ?? 0, accent: 'text-amber-500' },
-    { label: 'Upcoming', value: stats.upcoming ?? 0, accent: 'text-sky-500' },
-    { label: 'Completion Rate', value: `${stats.completion_rate ?? 0}%`, accent: 'text-brand-500' },
+    { label: 'Total Tasks', value: stats.total ?? 0, bar: 'bg-brand-500', accent: 'text-gray-900 dark:text-white' },
+    { label: 'Completed', value: stats.completed ?? 0, bar: 'bg-emerald-500', accent: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'In Progress', value: stats.in_progress ?? 0, bar: 'bg-sky-500', accent: 'text-sky-600 dark:text-sky-400' },
+    { label: 'Overdue', value: stats.overdue ?? 0, bar: 'bg-red-500', accent: 'text-red-500' },
+    { label: 'Due Today', value: stats.due_today ?? 0, bar: 'bg-amber-500', accent: 'text-amber-500' },
+    { label: 'Upcoming', value: stats.upcoming ?? 0, bar: 'bg-indigo-500', accent: 'text-indigo-500' },
+    { label: 'Completion Rate', value: `${stats.completion_rate ?? 0}%`, bar: 'bg-brand-500', accent: 'text-brand-500' },
   ];
+
+  const statusChartOptions = {
+    chart: { type: 'donut', fontFamily: 'Outfit, sans-serif', toolbar: { show: false } },
+    labels: tasksByStatus.map((s) => s.name),
+    colors: tasksByStatus.map((s) => s.color || '#465fff'),
+    legend: { position: 'bottom', labels: { colors: '#98a2b3' } },
+    dataLabels: { enabled: false },
+    stroke: { width: 0 },
+  };
 
   return (
     <AuthenticatedLayout>
@@ -30,28 +40,40 @@ export default function Dashboard({
       <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
         <FlashMessage />
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Welcome back, {auth?.user?.name}
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Workspace: <span className="font-medium text-gray-800 dark:text-gray-200">{workspace?.current?.name}</span>
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Link
-              href="/tasks"
-              className="rounded-lg border border-gray-300 px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-            >
-              View All Tasks
-            </Link>
-            <Link
-              href="/projects"
-              className="rounded-lg bg-brand-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-600"
-            >
-              Projects
-            </Link>
+        {/* CyberWrath Executive Banner */}
+        <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-gradient-to-r from-[#0b0f19] via-[#111827] to-[#161950] p-6 text-white shadow-sm dark:border-gray-800">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                CyberWrath Delivery Command
+              </span>
+              <h1 className="mt-2 text-2xl font-bold tracking-tight">
+                Welcome back, {auth?.user?.name}
+              </h1>
+              <p className="mt-1 text-sm text-gray-300">
+                Active Workspace: <span className="font-semibold text-white">{workspace?.current?.name}</span>
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <Link
+                href="/tasks"
+                className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/20"
+              >
+                All Tasks
+              </Link>
+              <Link
+                href="/calendar"
+                className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/20"
+              >
+                Calendar
+              </Link>
+              <Link
+                href="/projects"
+                className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-brand-500/30 transition hover:bg-brand-600"
+              >
+                Open Projects
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -60,8 +82,9 @@ export default function Dashboard({
           {statCards.map((card) => (
             <div
               key={card.label}
-              className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+              className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
             >
+              <span className={`absolute left-0 right-0 top-0 h-1 ${card.bar}`} />
               <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{card.label}</p>
               <p className={`mt-2 text-2xl font-bold ${card.accent}`}>{card.value}</p>
             </div>
@@ -73,16 +96,16 @@ export default function Dashboard({
           <div className="rounded-2xl border border-gray-200 bg-white p-5 lg:col-span-2 dark:border-gray-800 dark:bg-white/[0.03]">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-gray-900 dark:text-white">My Assigned Tasks</h2>
-              <Link href="/my-tasks" className="text-xs font-medium text-brand-500 hover:underline">
-                Open My Tasks
+              <Link href="/my-tasks" className="text-xs font-semibold text-brand-500 hover:underline">
+                View All →
               </Link>
             </div>
             {myAssignedTasks.length === 0 ? (
-              <p className="py-8 text-center text-sm text-gray-500">No open tasks assigned to you.</p>
+              <p className="py-10 text-center text-sm text-gray-500">No open tasks assigned to you.</p>
             ) : (
               <div className="divide-y divide-gray-100 dark:divide-gray-800">
                 {myAssignedTasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between py-2.5 text-sm">
+                  <div key={t.id} className="flex items-center justify-between py-3 text-sm">
                     <div className="min-w-0">
                       <Link href={`/projects/${t.project_id}`} className="font-medium text-gray-900 hover:text-brand-500 dark:text-white">
                         {t.title}
@@ -106,21 +129,20 @@ export default function Dashboard({
             )}
           </div>
 
-          {/* Tasks by Status & Priority */}
+          {/* Tasks by Status Chart + Priority */}
           <div className="space-y-6">
             <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
               <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-white">Tasks by Status</h2>
-              <div className="space-y-2.5">
-                {tasksByStatus.map((s) => (
-                  <div key={s.name} className="flex items-center justify-between text-sm">
-                    <span className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                      {s.name}
-                    </span>
-                    <span className="font-semibold text-gray-900 dark:text-white">{s.count}</span>
-                  </div>
-                ))}
-              </div>
+              {tasksByStatus.length > 0 ? (
+                <ApexChart
+                  options={statusChartOptions}
+                  series={tasksByStatus.map((s) => Number(s.count))}
+                  type="donut"
+                  height={220}
+                />
+              ) : (
+                <p className="py-6 text-center text-xs text-gray-400">No tasks yet.</p>
+              )}
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">

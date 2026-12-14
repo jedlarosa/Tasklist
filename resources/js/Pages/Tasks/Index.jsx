@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
@@ -22,6 +22,9 @@ export default function Index({
   const statuses = workspace?.current?.statuses || [];
 
   const [tasks, setTasks] = useState(initialTasks);
+  useEffect(() => {
+    setTasks(initialTasks);
+  }, [initialTasks]);
   const [viewMode, setViewMode] = useState(initialView);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -248,6 +251,7 @@ export default function Index({
         currentUser={auth?.user}
         onClose={() => setSelectedTaskId(null)}
         onTaskUpdated={handleTaskUpdated}
+        onTaskCreated={handleTaskCreated}
         onTaskDeleted={handleTaskDeleted}
       />
     </AuthenticatedLayout>

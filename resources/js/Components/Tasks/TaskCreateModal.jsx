@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 
 export default function TaskCreateModal({
@@ -13,27 +13,48 @@ export default function TaskCreateModal({
   workspaceMembers = [],
   onCreated,
 }) {
-  const initialProject = projects.find((p) => p.id === defaultProjectId) || projects[0] || null;
-  const [projectId, setProjectId] = useState(initialProject?.id || '');
-  const [listId, setListId] = useState(defaultListId || initialProject?.lists?.[0]?.id || '');
-  const [statusId, setStatusId] = useState(defaultStatusId || statuses[0]?.id || '');
+  const [projectId, setProjectId] = useState('');
+  const [listId, setListId] = useState('');
+  const [statusId, setStatusId] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState('normal');
-  const [dueDate, setDueDate] = useState(defaultDueDate || '');
+  const [dueDate, setDueDate] = useState('');
   const [assigneeIds, setAssigneeIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const proj = projects.find((p) => Number(p.id) === Number(defaultProjectId)) || projects[0] || null;
+    setProjectId(proj?.id ? String(proj.id) : '');
+    setListId(
+      defaultListId
+        ? String(defaultListId)
+        : proj?.lists?.[0]?.id
+          ? String(proj.lists[0].id)
+          : ''
+    );
+    setStatusId(
+      defaultStatusId
+        ? String(defaultStatusId)
+        : statuses[0]?.id
+          ? String(statuses[0].id)
+          : ''
+    );
+    setDueDate(defaultDueDate || '');
+    setError('');
+  }, [isOpen, defaultProjectId, defaultListId, defaultStatusId, defaultDueDate, projects, statuses]);
+
   if (!isOpen) return null;
 
-  const selectedProject = projects.find((p) => Number(p.id) === Number(projectId)) || initialProject;
+  const selectedProject = projects.find((p) => Number(p.id) === Number(projectId)) || projects[0] || null;
   const availableLists = selectedProject?.lists || [];
 
   const handleProjectChange = (nextProjectId) => {
     setProjectId(nextProjectId);
     const proj = projects.find((p) => Number(p.id) === Number(nextProjectId));
-    setListId(proj?.lists?.[0]?.id || '');
+    setListId(proj?.lists?.[0]?.id ? String(proj.lists[0].id) : '');
   };
 
   const toggleAssignee = (uid) => {
@@ -42,7 +63,10 @@ export default function TaskCreateModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !listId) return;
+    if (!title.trim() || !listId) {
+      setError('Please select a project list and enter a task title.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -68,10 +92,10 @@ export default function TaskCreateModal({
   };
 
   return (
-    <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-800 dark:bg-gray-900">
+    <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-[#111827]">
         <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create Task</h3>
-        {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
+        {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-400">{error}</p>}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
@@ -79,10 +103,11 @@ export default function TaskCreateModal({
             <input
               type="text"
               required
+              autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="What needs to be done?"
-              className="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
+              placeholder="What needs to be delivered?"
+              className="h-10 w-full rounded-xl border border-gray-300 bg-transparent px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
             />
           </div>
 
@@ -92,7 +117,7 @@ export default function TaskCreateModal({
               <select
                 value={projectId}
                 onChange={(e) => handleProjectChange(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                className="h-10 w-full rounded-xl border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -107,8 +132,9 @@ export default function TaskCreateModal({
                 required
                 value={listId}
                 onChange={(e) => setListId(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                className="h-10 w-full rounded-xl border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
+                {availableLists.length === 0 && <option value="">No lists in project</option>}
                 {availableLists.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
@@ -124,7 +150,7 @@ export default function TaskCreateModal({
               <select
                 value={statusId}
                 onChange={(e) => setStatusId(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                className="h-10 w-full rounded-xl border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
                 {statuses.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -138,7 +164,7 @@ export default function TaskCreateModal({
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                className="h-10 w-full rounded-xl border border-gray-300 bg-white px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               >
                 <option value="urgent">Urgent</option>
                 <option value="high">High</option>
@@ -152,7 +178,7 @@ export default function TaskCreateModal({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:text-white"
+                className="h-10 w-full rounded-xl border border-gray-300 bg-transparent px-2.5 text-sm text-gray-800 dark:border-gray-700 dark:text-white"
               />
             </div>
           </div>
@@ -168,10 +194,10 @@ export default function TaskCreateModal({
                       key={m.id}
                       type="button"
                       onClick={() => toggleAssignee(m.id)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                         selected
                           ? 'border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-500/20 dark:text-brand-300'
-                          : 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-400'
+                          : 'border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400'
                       }`}
                     >
                       {m.name}
@@ -188,8 +214,8 @@ export default function TaskCreateModal({
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional notes..."
-              className="w-full rounded-lg border border-gray-300 bg-transparent p-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
+              placeholder="Optional acceptance criteria or notes..."
+              className="w-full rounded-xl border border-gray-300 bg-transparent p-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
             />
           </div>
 
@@ -197,14 +223,14 @@ export default function TaskCreateModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
+              className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
             >
               {submitting ? 'Creating...' : 'Create Task'}
             </button>

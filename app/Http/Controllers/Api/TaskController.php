@@ -250,6 +250,32 @@ class TaskController extends Controller
         return response()->json(['message' => 'Task deleted.']);
     }
 
+    public function duplicate(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('create', [Task::class, $task->project]);
+
+        $copy = DB::transaction(function () use ($task, $request) {
+            $maxPos = Task::where('task_list_id', $task->task_list_id)->where('status_id', $task->status_id)->max('position') ?? 0;
+
+            $copy = $task->replicate(['completed_at']);
+            $copy->title = $task->title.' (Copy)';
+            $copy->creator_id = $request->user()->id;
+            $copy->position = $maxPos + 1;
+            $copy->completed_at = null;
+            $copy->save();
+
+            $copy->assignees()->sync($task->assignees()->pluck('users.id')->all());
+            $copy->tags()->sync($task->tags()->pluck('tags.id')->all());
+
+            return $copy;
+        });
+
+        $logger->logTask($copy, $request->user(), 'task_created', "Duplicated from \"{$task->title}\"");
+        $copy->load(['status', 'project:id,name,color', 'list:id,name', 'creator:id,name,username,profile_picture', 'assignees:id,name,username,profile_picture', 'tags:id,name,color', 'subtasks']);
+
+        return response()->json(['data' => new TaskResource($copy)], 201);
+    }
+
     public function updateStatus(Request $request, Task $task, ActivityLogger $logger): JsonResponse
     {
         Gate::authorize('changeStatus', $task);
