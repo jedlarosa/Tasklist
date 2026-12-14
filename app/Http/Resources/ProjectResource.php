@@ -27,8 +27,8 @@ class ProjectResource extends JsonResource
             'total_tasks' => $totalTasks,
             'completed_tasks' => $completedTasks,
             'progress' => $totalTasks > 0 ? (int) round(($completedTasks / $totalTasks) * 100) : 0,
-            'owner' => new UserSummaryResource($this->whenLoaded('owner')),
-            'lists' => TaskListResource::collection($this->whenLoaded('lists')),
+            'owner' => $this->whenLoaded('owner', fn () => (new UserSummaryResource($this->owner))->resolve()),
+            'lists' => $this->whenLoaded('lists', fn () => TaskListResource::collection($this->lists)->resolve()),
             'members' => $this->whenLoaded('members', fn () => $this->members->map(fn ($member) => [
                 'id' => $member->id,
                 'name' => $member->name,

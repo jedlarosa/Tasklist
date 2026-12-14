@@ -201,5 +201,16 @@ test('task CRUD, subtasks, assignments, comments, attachments, kanban reorder, a
 
     // Dashboard & Calendar Inertia pages render
     $this->actingAs($owner)->get('/dashboard')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Dashboard'));
+    $this->actingAs($owner)->get('/tasks')->assertOk()->assertInertia(fn (Assert $p) => $p
+        ->component('Tasks/Index')
+        ->has('tasks.0.assignees')
+        ->has('tasks.0.subtasks')
+    );
+    $this->actingAs($owner)->get('/my-tasks')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Tasks/Index'));
+    $this->actingAs($owner)->get('/projects')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Projects/Index'));
+    $this->actingAs($owner)->get("/projects/{$project->id}")->assertOk()->assertInertia(fn (Assert $p) => $p->component('Projects/Show'));
     $this->actingAs($owner)->get('/calendar')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Calendar/Index'));
+    $this->actingAs($owner)->get('/inbox')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Inbox/Index'));
+    $this->actingAs($owner)->get('/settings/workspace')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Settings/Workspace'));
+    $this->actingAs($owner)->get('/profile')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Profile/Edit'));
 });
