@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\UserSummaryResource;
+use App\Models\User;
+use App\Services\WorkspaceService;
+use App\Support\WorkspaceContext;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rules\Password;
+
+class AuthController extends Controller
+{
+    public function register(Request $request, WorkspaceService $workspaceService): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'username' => ['required', 'string', 'max:60', 'alpha_dash', 'unique:users,username'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'confirmed', Password::min(8)],
+            'workspace_name' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $user = DB::transaction(function () use ($validated, $workspaceService) {
+            $user = User::create([
+                'name' => $validated['name'],
+                'username' => $validated['username'],
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+                'role' => 'user',
+            ]);
+
+            $workspaceService->createWorkspace($user, [
+                'name' => $validated['workspace_name'] ?: "{$user->name}'s Workspace",
+            ]);
+
+            return $user;
+        });
+
+        $token = $user->createToken('api')->plainTextToken;
+
+        return response()->json([
+            'user' => new UserSummaryResource($user),
+            'token' => $token,
+        ], 201);
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'username' => ['required', 'string'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $loginField = filter_var($validated['username'], FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+
+        if (! Auth::attempt([$loginField => $validated['username'], 'password' => $validated['password']])) {
+            return response()->json(['message' => 'Invalid credentials.'], 422);
+        }
+
+        /** @var User $user */
+        $user = $request->user();
+        $token = $user->createToken('api')->plainTextToken;
+
+        return response()->json([
+            'user' => new UserSummaryResource($user),
+            'token' => $token,
+        ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()?->currentAccessToken()?->delete();
+
+        return response()->json(['message' => 'Logged out.']);
+    }
+
+    public function me(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+
+        return response()->json([
+            'user' => new UserSummaryResource($user),
+            'current_workspace' => $workspace ? [
+                'id' => $workspace->id,
+                'name' => $workspace->name,
+                'slug' => $workspace->slug,
+            ] : null,
+            'permissions' => $workspace ? WorkspaceContext::permissionsFor($user, $workspace) : [],
+        ]);
+    }
+}

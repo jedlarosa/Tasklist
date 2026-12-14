@@ -1,0 +1,80 @@
+<?php
+
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\TagController;
+use App\Http\Controllers\Api\TaskController;
+use App\Http\Controllers\Api\TaskListController;
+use App\Http\Controllers\Api\WorkspaceController;
+use App\Http\Controllers\Dashboard;
+use App\Http\Controllers\NotificationController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('auth')->group(function () {
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+});
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::prefix('auth')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/me', [AuthController::class, 'me']);
+    });
+
+    // Workspaces
+    Route::get('/workspaces', [WorkspaceController::class, 'index']);
+    Route::post('/workspaces', [WorkspaceController::class, 'store']);
+    Route::get('/workspaces/{workspace}', [WorkspaceController::class, 'show']);
+    Route::put('/workspaces/{workspace}', [WorkspaceController::class, 'update']);
+    Route::delete('/workspaces/{workspace}', [WorkspaceController::class, 'destroy']);
+    Route::get('/workspaces/{workspace}/members', [WorkspaceController::class, 'members']);
+    Route::post('/workspaces/{workspace}/members', [WorkspaceController::class, 'addMember']);
+    Route::put('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'updateMember']);
+    Route::delete('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'removeMember']);
+
+    // Projects
+    Route::get('/projects', [ProjectController::class, 'index']);
+    Route::post('/projects', [ProjectController::class, 'store']);
+    Route::get('/projects/{project}', [ProjectController::class, 'show']);
+    Route::put('/projects/{project}', [ProjectController::class, 'update']);
+    Route::delete('/projects/{project}', [ProjectController::class, 'destroy']);
+    Route::get('/projects/{project}/members', [ProjectController::class, 'members']);
+    Route::post('/projects/{project}/members', [ProjectController::class, 'addMember']);
+    Route::delete('/projects/{project}/members/{user}', [ProjectController::class, 'removeMember']);
+    Route::get('/projects/{project}/lists', [ProjectController::class, 'lists']);
+    Route::post('/projects/{project}/lists', [ProjectController::class, 'storeList']);
+
+    // Lists
+    Route::put('/lists/{list}', [TaskListController::class, 'update']);
+    Route::delete('/lists/{list}', [TaskListController::class, 'destroy']);
+
+    // Tasks
+    Route::get('/tasks', [TaskController::class, 'index']);
+    Route::post('/tasks', [TaskController::class, 'store']);
+    Route::post('/tasks/reorder', [TaskController::class, 'reorder']);
+    Route::post('/tasks/bulk', [TaskController::class, 'bulk']);
+    Route::get('/tasks/{task}', [TaskController::class, 'show']);
+    Route::put('/tasks/{task}', [TaskController::class, 'update']);
+    Route::delete('/tasks/{task}', [TaskController::class, 'destroy']);
+    Route::patch('/tasks/{task}/status', [TaskController::class, 'updateStatus']);
+    Route::patch('/tasks/{task}/priority', [TaskController::class, 'updatePriority']);
+    Route::put('/tasks/{task}/assignees', [TaskController::class, 'updateAssignees']);
+    Route::post('/tasks/{task}/subtasks', [TaskController::class, 'storeSubtask']);
+    Route::post('/tasks/{task}/comments', [TaskController::class, 'storeComment']);
+    Route::put('/comments/{comment}', [TaskController::class, 'updateComment']);
+    Route::delete('/comments/{comment}', [TaskController::class, 'destroyComment']);
+    Route::post('/tasks/{task}/attachments', [TaskController::class, 'storeAttachment']);
+    Route::get('/attachments/{attachment}/download', [TaskController::class, 'downloadAttachment'])->name('api.attachments.download');
+    Route::delete('/attachments/{attachment}', [TaskController::class, 'destroyAttachment']);
+
+    // Tags & Saved Views
+    Route::get('/tags', [TagController::class, 'index']);
+    Route::post('/tags', [TagController::class, 'store']);
+    Route::post('/saved-views', [TaskController::class, 'storeSavedView']);
+
+    // Dashboard & Notifications
+    Route::get('/dashboard', [Dashboard::class, 'apiIndex']);
+    Route::get('/notifications', [NotificationController::class, 'apiIndex']);
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+});

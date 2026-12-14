@@ -1,0 +1,302 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\TaskStatus;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Models\WorkspaceInvitation;
+use App\Models\WorkspaceMember;
+use App\Services\ActivityLogger;
+use App\Services\PermissionService;
+use App\Services\WorkspaceService;
+use App\Support\WorkspaceContext;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+
+class WorkspaceController extends Controller
+{
+    public function settings(Request $request, PermissionService $permissionService): Response
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace, 404);
+        Gate::authorize('view', $workspace);
+
+        $members = WorkspaceMember::with('user:id,name,username,email,profile_picture')
+            ->where('workspace_id', $workspace->id)
+            ->get()
+            ->map(fn ($m) => [
+                'id' => $m->id,
+                'user_id' => $m->user_id,
+                'role_name' => $m->role_name,
+                'joined_at' => $m->joined_at?->toDateTimeString(),
+                'user' => $m->user,
+            ]);
+
+        $invitations = WorkspaceInvitation::with('inviter:id,name')
+            ->where('workspace_id', $workspace->id)
+            ->whereNull('accepted_at')
+            ->latest()
+            ->get();
+
+        $registrar = app(PermissionRegistrar::class);
+        $previous = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($workspace->id);
+        $roles = Role::with('permissions:id,name')
+            ->where('workspace_id', $workspace->id)
+            ->get()
+            ->map(fn ($role) => [
+                'id' => $role->id,
+                'name' => $role->name,
+                'is_default' => array_key_exists($role->name, PermissionService::DEFAULT_ROLE_PERMISSIONS),
+                'permissions' => $role->permissions->pluck('name')->values(),
+            ]);
+        $registrar->setPermissionsTeamId($previous);
+
+        $statuses = TaskStatus::where('workspace_id', $workspace->id)
+            ->orderBy('position')
+            ->get();
+
+        $tags = $workspace->tags()->orderBy('name')->get();
+
+        return Inertia::render('Settings/Workspace', [
+            'workspaceDetails' => $workspace,
+            'members' => $members,
+            'invitations' => $invitations,
+            'roles' => $roles,
+            'allPermissions' => PermissionService::ALL_PERMISSIONS,
+            'statuses' => $statuses,
+            'tags' => $tags,
+        ]);
+    }
+
+    public function store(Request $request, WorkspaceService $workspaceService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $workspace = $workspaceService->createWorkspace($request->user(), $validated);
+        $request->user()->update(['current_workspace_id' => $workspace->id]);
+
+        return back()->with('success', "Workspace \"{$workspace->name}\" created.");
+    }
+
+    public function switchWorkspace(Request $request, Workspace $workspace): RedirectResponse
+    {
+        Gate::authorize('view', $workspace);
+        $request->user()->update(['current_workspace_id' => $workspace->id]);
+
+        return redirect()->route('dashboard')->with('success', "Switched to {$workspace->name}.");
+    }
+
+    public function update(Request $request, Workspace $workspace): RedirectResponse
+    {
+        Gate::authorize('update', $workspace);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'settings' => ['nullable', 'array'],
+        ]);
+
+        $workspace->update($validated);
+
+        return back()->with('success', 'Workspace settings updated.');
+    }
+
+    public function destroy(Request $request, Workspace $workspace): RedirectResponse
+    {
+        Gate::authorize('delete', $workspace);
+
+        $user = $request->user();
+        $workspace->delete();
+
+        $nextWorkspace = WorkspaceMember::where('user_id', $user->id)->first();
+        $user->update(['current_workspace_id' => $nextWorkspace?->workspace_id]);
+
+        return redirect()->route('dashboard')->with('success', 'Workspace deleted.');
+    }
+
+    public function invite(Request $request, Workspace $workspace, WorkspaceService $workspaceService): RedirectResponse
+    {
+        Gate::authorize('manageMembers', $workspace);
+
+        $validated = $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+            'role_name' => ['required', 'string', 'max:60'],
+        ]);
+
+        if ($validated['role_name'] === 'Owner') {
+            return back()->with('error', 'Cannot invite a user directly as Owner.');
+        }
+
+        $existingUser = User::where('email', $validated['email'])->first();
+        if ($existingUser && WorkspaceMember::where('workspace_id', $workspace->id)->where('user_id', $existingUser->id)->exists()) {
+            return back()->with('error', 'User is already a member of this workspace.');
+        }
+
+        $invitation = WorkspaceInvitation::create([
+            'workspace_id' => $workspace->id,
+            'invited_by' => $request->user()->id,
+            'email' => $validated['email'],
+            'role_name' => $validated['role_name'],
+            'token' => Str::random(48),
+            'expires_at' => now()->addDays(7),
+        ]);
+
+        return back()->with('success', "Invitation created for {$invitation->email}.");
+    }
+
+    public function acceptInvitation(Request $request, string $token, WorkspaceService $workspaceService): RedirectResponse
+    {
+        $invitation = WorkspaceInvitation::with('workspace')
+            ->where('token', $token)
+            ->whereNull('accepted_at')
+            ->where('expires_at', '>', now())
+            ->firstOrFail();
+
+        $user = $request->user();
+        if (strtolower($user->email) !== strtolower($invitation->email)) {
+            abort(403, 'This invitation was issued for a different email address.');
+        }
+
+        $workspaceService->addMember($invitation->workspace, $user, $invitation->role_name);
+        $invitation->update(['accepted_at' => now()]);
+        $user->update(['current_workspace_id' => $invitation->workspace_id]);
+
+        return redirect()->route('dashboard')->with('success', "Joined {$invitation->workspace->name}.");
+    }
+
+    public function updateMemberRole(
+        Request $request,
+        Workspace $workspace,
+        User $user,
+        PermissionService $permissionService,
+        ActivityLogger $logger
+    ): RedirectResponse {
+        Gate::authorize('manageMembers', $workspace);
+
+        $validated = $request->validate([
+            'role_name' => ['required', 'string', 'max:60'],
+        ]);
+
+        if ($workspace->owner_id === $user->id && $validated['role_name'] !== 'Owner') {
+            return back()->with('error', 'Transfer ownership before changing the owner role.');
+        }
+
+        $member = WorkspaceMember::where('workspace_id', $workspace->id)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $oldRole = $member->role_name;
+        $member->update(['role_name' => $validated['role_name']]);
+        $permissionService->assignWorkspaceRole($user, $workspace, $validated['role_name']);
+
+        $logger->log(
+            $workspace->id,
+            null,
+            null,
+            $request->user(),
+            'permission_changed',
+            "Changed {$user->name}'s role from {$oldRole} to {$validated['role_name']}"
+        );
+
+        return back()->with('success', 'Member role updated.');
+    }
+
+    public function removeMember(Request $request, Workspace $workspace, User $user): RedirectResponse
+    {
+        Gate::authorize('manageMembers', $workspace);
+
+        if ($workspace->owner_id === $user->id) {
+            return back()->with('error', 'Cannot remove the workspace owner.');
+        }
+
+        WorkspaceMember::where('workspace_id', $workspace->id)->where('user_id', $user->id)->delete();
+
+        if ($user->current_workspace_id === $workspace->id) {
+            $next = WorkspaceMember::where('user_id', $user->id)->first();
+            $user->update(['current_workspace_id' => $next?->workspace_id]);
+        }
+
+        return back()->with('success', 'Member removed.');
+    }
+
+    public function storeRole(Request $request, Workspace $workspace, PermissionService $permissionService): RedirectResponse
+    {
+        Gate::authorize('manageSettings', $workspace);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:60'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['string'],
+        ]);
+
+        $permissionService->ensureGlobalPermissionsExist();
+        $validPermissions = array_values(array_intersect($validated['permissions'], PermissionService::ALL_PERMISSIONS));
+
+        $registrar = app(PermissionRegistrar::class);
+        $previous = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($workspace->id);
+
+        try {
+            $role = Role::firstOrCreate([
+                'name' => $validated['name'],
+                'guard_name' => 'web',
+                'workspace_id' => $workspace->id,
+            ]);
+            $role->syncPermissions($validPermissions);
+        } finally {
+            $registrar->setPermissionsTeamId($previous);
+        }
+
+        return back()->with('success', "Role \"{$validated['name']}\" saved.");
+    }
+
+    public function storeStatus(Request $request, Workspace $workspace): RedirectResponse
+    {
+        Gate::authorize('manageSettings', $workspace);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:60'],
+            'color' => ['required', 'string', 'max:20'],
+            'is_completed' => ['boolean'],
+        ]);
+
+        $maxPos = TaskStatus::where('workspace_id', $workspace->id)->max('position') ?? 0;
+
+        TaskStatus::create([
+            'workspace_id' => $workspace->id,
+            'name' => $validated['name'],
+            'slug' => Str::slug($validated['name']).'-'.Str::lower(Str::random(4)),
+            'color' => $validated['color'],
+            'position' => $maxPos + 1,
+            'is_completed' => $validated['is_completed'] ?? false,
+        ]);
+
+        return back()->with('success', 'Status added.');
+    }
+
+    public function deleteStatus(Request $request, Workspace $workspace, TaskStatus $status): RedirectResponse
+    {
+        Gate::authorize('manageSettings', $workspace);
+        abort_if($status->workspace_id !== $workspace->id, 404);
+
+        if ($status->is_default) {
+            return back()->with('error', 'Cannot delete the default status.');
+        }
+
+        $status->delete();
+
+        return back()->with('success', 'Status deleted.');
+    }
+}

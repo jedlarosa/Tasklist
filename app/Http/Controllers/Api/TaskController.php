@@ -1,0 +1,561 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\TaskResource;
+use App\Models\SavedView;
+use App\Models\Tag;
+use App\Models\Task;
+use App\Models\TaskAttachment;
+use App\Models\TaskComment;
+use App\Models\TaskList;
+use App\Models\TaskStatus;
+use App\Models\User;
+use App\Models\WorkspaceMember;
+use App\Notifications\TaskNotification;
+use App\Services\ActivityLogger;
+use App\Services\PermissionService;
+use App\Support\WorkspaceContext;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class TaskController extends Controller
+{
+    public function index(Request $request, PermissionService $permissionService): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        if (! $workspace) {
+            return response()->json(['data' => []]);
+        }
+
+        $accessibleIds = $permissionService->accessibleProjectIds($user, $workspace->id);
+
+        $query = Task::with([
+            'status',
+            'project:id,name,color',
+            'list:id,name',
+            'creator:id,name,username,profile_picture',
+            'assignees:id,name,username,profile_picture',
+            'tags:id,name,color',
+            'subtasks.status',
+            'subtasks.assignees:id,name,username,profile_picture',
+        ])
+            ->withCount(['subtasks', 'comments', 'attachments'])
+            ->where('workspace_id', $workspace->id)
+            ->whereIn('project_id', $accessibleIds)
+            ->whereNull('parent_id')
+            ->where('is_archived', false);
+
+        if ($projectId = $request->integer('project_id')) {
+            $query->where('project_id', $projectId);
+        }
+        if ($listId = $request->integer('list_id')) {
+            $query->where('task_list_id', $listId);
+        }
+        if ($statusId = $request->integer('status_id')) {
+            $query->where('status_id', $statusId);
+        }
+        if ($priority = $request->query('priority')) {
+            $query->where('priority', $priority);
+        }
+        if ($assigneeId = $request->integer('assignee_id')) {
+            $query->whereHas('assignees', fn ($q) => $q->where('users.id', $assigneeId));
+        }
+        if ($request->boolean('unassigned')) {
+            $query->doesntHave('assignees');
+        }
+        if ($request->boolean('overdue')) {
+            $query->whereNull('completed_at')->whereDate('due_date', '<', today());
+        }
+        if ($request->boolean('completed')) {
+            $query->whereNotNull('completed_at');
+        }
+        if ($search = trim((string) $request->query('search'))) {
+            $query->where(fn ($q) => $q->where('title', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%"));
+        }
+
+        $sortBy = in_array($request->query('sort_by'), ['position', 'due_date', 'priority', 'created_at', 'title'], true)
+            ? $request->query('sort_by')
+            : 'position';
+        $sortDir = $request->query('sort_dir') === 'desc' ? 'desc' : 'asc';
+
+        $tasks = $query->orderBy($sortBy, $sortDir)->paginate($request->integer('per_page', 50));
+
+        return TaskResource::collection($tasks)->response();
+    }
+
+    public function store(Request $request, ActivityLogger $logger): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace, 404);
+
+        $validated = $request->validate([
+            'task_list_id' => ['required', 'exists:task_lists,id'],
+            'parent_id' => ['nullable', 'exists:tasks,id'],
+            'status_id' => ['nullable', 'exists:task_statuses,id'],
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'priority' => ['nullable', 'in:urgent,high,normal,low'],
+            'start_date' => ['nullable', 'date'],
+            'due_date' => ['nullable', 'date'],
+            'estimated_minutes' => ['nullable', 'integer', 'min:0'],
+            'assignee_ids' => ['nullable', 'array'],
+            'assignee_ids.*' => ['integer', 'exists:users,id'],
+            'tag_ids' => ['nullable', 'array'],
+            'tag_ids.*' => ['integer', 'exists:tags,id'],
+        ]);
+
+        $list = TaskList::with('project')->findOrFail($validated['task_list_id']);
+        abort_if($list->workspace_id !== $workspace->id, 403);
+        Gate::authorize('create', [Task::class, $list->project]);
+
+        $statusId = $validated['status_id'] ?? null;
+        if ($statusId) {
+            $status = TaskStatus::where('workspace_id', $workspace->id)->findOrFail($statusId);
+        } else {
+            $status = TaskStatus::where('workspace_id', $workspace->id)->orderByDesc('is_default')->orderBy('position')->first();
+        }
+
+        $task = DB::transaction(function () use ($validated, $list, $workspace, $user, $status) {
+            $maxPos = Task::where('task_list_id', $list->id)->where('status_id', $status?->id)->max('position') ?? -1;
+
+            $task = Task::create([
+                'workspace_id' => $workspace->id,
+                'project_id' => $list->project_id,
+                'task_list_id' => $list->id,
+                'parent_id' => $validated['parent_id'] ?? null,
+                'status_id' => $status?->id,
+                'creator_id' => $user->id,
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'priority' => $validated['priority'] ?? 'normal',
+                'start_date' => $validated['start_date'] ?? null,
+                'due_date' => $validated['due_date'] ?? null,
+                'estimated_minutes' => $validated['estimated_minutes'] ?? null,
+                'position' => $maxPos + 1,
+                'completed_at' => $status?->is_completed ? now() : null,
+            ]);
+
+            if (! empty($validated['assignee_ids'])) {
+                $validUserIds = WorkspaceMember::where('workspace_id', $workspace->id)
+                    ->whereIn('user_id', $validated['assignee_ids'])
+                    ->pluck('user_id')
+                    ->all();
+                $task->assignees()->sync($validUserIds);
+
+                foreach (User::whereIn('id', $validUserIds)->where('id', '!=', $user->id)->get() as $assignee) {
+                    $assignee->notify(new TaskNotification('assigned', $task, $user, "{$user->name} assigned you to \"{$task->title}\""));
+                }
+            }
+
+            if (! empty($validated['tag_ids'])) {
+                $validTagIds = Tag::where('workspace_id', $workspace->id)->whereIn('id', $validated['tag_ids'])->pluck('id')->all();
+                $task->tags()->sync($validTagIds);
+            }
+
+            return $task;
+        });
+
+        $logger->logTask($task, $user, 'task_created', "Created task \"{$task->title}\"");
+
+        $task->load(['status', 'project:id,name,color', 'list:id,name', 'creator:id,name,username,profile_picture', 'assignees:id,name,username,profile_picture', 'tags:id,name,color', 'subtasks']);
+
+        return response()->json(['data' => new TaskResource($task)], 201);
+    }
+
+    public function show(Task $task): JsonResponse
+    {
+        Gate::authorize('view', $task);
+
+        $task->load([
+            'status',
+            'project:id,name,color',
+            'list:id,name',
+            'creator:id,name,username,profile_picture',
+            'assignees:id,name,username,profile_picture',
+            'tags:id,name,color',
+            'subtasks.status',
+            'subtasks.assignees:id,name,username,profile_picture',
+            'comments.user:id,name,username,profile_picture',
+            'attachments.user:id,name,username',
+            'activities.user:id,name,username',
+        ]);
+
+        return response()->json(['data' => new TaskResource($task)]);
+    }
+
+    public function update(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('update', $task);
+
+        $validated = $request->validate([
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'task_list_id' => ['sometimes', 'exists:task_lists,id'],
+            'status_id' => ['sometimes', 'exists:task_statuses,id'],
+            'priority' => ['sometimes', 'in:urgent,high,normal,low'],
+            'start_date' => ['nullable', 'date'],
+            'due_date' => ['nullable', 'date'],
+            'estimated_minutes' => ['nullable', 'integer', 'min:0'],
+            'actual_minutes' => ['nullable', 'integer', 'min:0'],
+            'is_archived' => ['sometimes', 'boolean'],
+            'tag_ids' => ['nullable', 'array'],
+            'tag_ids.*' => ['integer', 'exists:tags,id'],
+        ]);
+
+        if (isset($validated['task_list_id'])) {
+            $newList = TaskList::where('workspace_id', $task->workspace_id)->findOrFail($validated['task_list_id']);
+            $validated['project_id'] = $newList->project_id;
+        }
+
+        if (isset($validated['status_id'])) {
+            $status = TaskStatus::where('workspace_id', $task->workspace_id)->findOrFail($validated['status_id']);
+            $validated['completed_at'] = $status->is_completed ? ($task->completed_at ?? now()) : null;
+        }
+
+        $oldDueDate = $task->due_date?->toDateString();
+        $task->update($validated);
+
+        if (array_key_exists('tag_ids', $validated)) {
+            $validTagIds = Tag::where('workspace_id', $task->workspace_id)->whereIn('id', $validated['tag_ids'] ?? [])->pluck('id')->all();
+            $task->tags()->sync($validTagIds);
+        }
+
+        if (array_key_exists('due_date', $validated) && $oldDueDate !== ($validated['due_date'] ?? null)) {
+            $logger->logTask($task, $request->user(), 'due_date_changed', 'Updated due date', [
+                'from' => $oldDueDate,
+                'to' => $validated['due_date'] ?? null,
+            ]);
+        } else {
+            $logger->logTask($task, $request->user(), 'task_updated', "Updated task \"{$task->title}\"");
+        }
+
+        $task->load(['status', 'project:id,name,color', 'list:id,name', 'creator:id,name,username,profile_picture', 'assignees:id,name,username,profile_picture', 'tags:id,name,color', 'subtasks.status', 'subtasks.assignees']);
+
+        return response()->json(['data' => new TaskResource($task)]);
+    }
+
+    public function destroy(Task $task): JsonResponse
+    {
+        Gate::authorize('delete', $task);
+        $task->delete();
+
+        return response()->json(['message' => 'Task deleted.']);
+    }
+
+    public function updateStatus(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('changeStatus', $task);
+
+        $validated = $request->validate([
+            'status_id' => ['required', 'exists:task_statuses,id'],
+            'position' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $status = TaskStatus::where('workspace_id', $task->workspace_id)->findOrFail($validated['status_id']);
+        $oldStatusName = $task->status?->name ?? 'None';
+
+        $task->update([
+            'status_id' => $status->id,
+            'position' => $validated['position'] ?? $task->position,
+            'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
+        ]);
+
+        $logger->logTask($task, $request->user(), 'status_changed', "Changed status from {$oldStatusName} to {$status->name}");
+
+        return response()->json(['data' => new TaskResource($task->fresh(['status', 'assignees', 'tags', 'project', 'list']))]);
+    }
+
+    public function updatePriority(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('changePriority', $task);
+
+        $validated = $request->validate([
+            'priority' => ['required', 'in:urgent,high,normal,low'],
+        ]);
+
+        $old = $task->priority;
+        $task->update(['priority' => $validated['priority']]);
+
+        $logger->logTask($task, $request->user(), 'priority_changed', "Changed priority from {$old} to {$validated['priority']}");
+
+        return response()->json(['data' => new TaskResource($task->fresh(['status', 'assignees', 'tags']))]);
+    }
+
+    public function updateAssignees(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('assign', $task);
+
+        $validated = $request->validate([
+            'assignee_ids' => ['required', 'array'],
+            'assignee_ids.*' => ['integer', 'exists:users,id'],
+        ]);
+
+        $validUserIds = WorkspaceMember::where('workspace_id', $task->workspace_id)
+            ->whereIn('user_id', $validated['assignee_ids'])
+            ->pluck('user_id')
+            ->all();
+
+        $existingIds = $task->assignees()->pluck('users.id')->all();
+        $newlyAddedIds = array_diff($validUserIds, $existingIds);
+
+        $task->assignees()->sync($validUserIds);
+
+        $actor = $request->user();
+        foreach (User::whereIn('id', $newlyAddedIds)->where('id', '!=', $actor->id)->get() as $assignee) {
+            $assignee->notify(new TaskNotification('assigned', $task, $actor, "{$actor->name} assigned you to \"{$task->title}\""));
+        }
+
+        $logger->logTask($task, $actor, 'assignees_changed', 'Updated task assignees');
+
+        return response()->json(['data' => new TaskResource($task->fresh(['assignees', 'status', 'tags']))]);
+    }
+
+    public function reorder(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'status_id' => ['required', 'exists:task_statuses,id'],
+            'ordered_ids' => ['required', 'array'],
+            'ordered_ids.*' => ['integer', 'exists:tasks,id'],
+        ]);
+
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace, 404);
+
+        $status = TaskStatus::where('workspace_id', $workspace->id)->findOrFail($validated['status_id']);
+
+        DB::transaction(function () use ($validated, $status, $workspace) {
+            foreach ($validated['ordered_ids'] as $position => $taskId) {
+                $task = Task::where('workspace_id', $workspace->id)->find($taskId);
+                if ($task && Gate::allows('changeStatus', $task)) {
+                    $task->update([
+                        'status_id' => $status->id,
+                        'position' => $position,
+                        'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
+                    ]);
+                }
+            }
+        });
+
+        return response()->json(['message' => 'Tasks reordered.']);
+    }
+
+    public function bulk(Request $request, ActivityLogger $logger): JsonResponse
+    {
+        $validated = $request->validate([
+            'task_ids' => ['required', 'array', 'min:1'],
+            'task_ids.*' => ['integer', 'exists:tasks,id'],
+            'action' => ['required', 'in:status,assign,delete'],
+            'status_id' => ['required_if:action,status', 'nullable', 'exists:task_statuses,id'],
+            'assignee_ids' => ['required_if:action,assign', 'nullable', 'array'],
+            'assignee_ids.*' => ['integer', 'exists:users,id'],
+        ]);
+
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace, 404);
+
+        $tasks = Task::where('workspace_id', $workspace->id)->whereIn('id', $validated['task_ids'])->get();
+
+        DB::transaction(function () use ($tasks, $validated, $workspace, $user, $logger) {
+            foreach ($tasks as $task) {
+                if ($validated['action'] === 'status' && Gate::allows('changeStatus', $task)) {
+                    $status = TaskStatus::where('workspace_id', $workspace->id)->findOrFail($validated['status_id']);
+                    $task->update([
+                        'status_id' => $status->id,
+                        'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
+                    ]);
+                    $logger->logTask($task, $user, 'status_changed', "Bulk updated status to {$status->name}");
+                } elseif ($validated['action'] === 'assign' && Gate::allows('assign', $task)) {
+                    $validUserIds = WorkspaceMember::where('workspace_id', $workspace->id)
+                        ->whereIn('user_id', $validated['assignee_ids'] ?? [])
+                        ->pluck('user_id')
+                        ->all();
+                    $task->assignees()->syncWithoutDetaching($validUserIds);
+                    $logger->logTask($task, $user, 'assignees_changed', 'Bulk assigned users');
+                } elseif ($validated['action'] === 'delete' && Gate::allows('delete', $task)) {
+                    $task->delete();
+                }
+            }
+        });
+
+        return response()->json(['message' => 'Bulk action applied.']);
+    }
+
+    public function storeSubtask(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('create', [Task::class, $task->project]);
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'priority' => ['nullable', 'in:urgent,high,normal,low'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        $defaultStatus = TaskStatus::where('workspace_id', $task->workspace_id)->orderByDesc('is_default')->orderBy('position')->first();
+        $maxPos = $task->subtasks()->max('position') ?? -1;
+
+        $subtask = Task::create([
+            'workspace_id' => $task->workspace_id,
+            'project_id' => $task->project_id,
+            'task_list_id' => $task->task_list_id,
+            'parent_id' => $task->id,
+            'status_id' => $defaultStatus?->id,
+            'creator_id' => $request->user()->id,
+            'title' => $validated['title'],
+            'priority' => $validated['priority'] ?? 'normal',
+            'due_date' => $validated['due_date'] ?? null,
+            'position' => $maxPos + 1,
+        ]);
+
+        $logger->logTask($task, $request->user(), 'subtask_added', "Added subtask \"{$subtask->title}\"");
+
+        return response()->json(['data' => new TaskResource($subtask->load('status', 'assignees'))], 201);
+    }
+
+    public function storeComment(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('comment', $task);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:5000'],
+        ]);
+
+        preg_match_all('/@([a-zA-Z0-9_-]+)/', $validated['body'], $matches);
+        $mentionedUsernames = array_unique($matches[1] ?? []);
+
+        $mentionedUsers = empty($mentionedUsernames)
+            ? collect()
+            : User::whereIn('username', $mentionedUsernames)
+                ->whereHas('workspaces', fn ($q) => $q->where('workspaces.id', $task->workspace_id))
+                ->get();
+
+        $comment = TaskComment::create([
+            'task_id' => $task->id,
+            'user_id' => $request->user()->id,
+            'body' => $validated['body'],
+            'mentions' => $mentionedUsers->pluck('id')->values()->all(),
+        ]);
+
+        $actor = $request->user();
+        foreach ($mentionedUsers as $mentioned) {
+            if ($mentioned->id !== $actor->id) {
+                $mentioned->notify(new TaskNotification('mentioned', $task, $actor, "{$actor->name} mentioned you on \"{$task->title}\""));
+            }
+        }
+
+        foreach ($task->assignees as $assignee) {
+            if ($assignee->id !== $actor->id && ! $mentionedUsers->contains('id', $assignee->id)) {
+                $assignee->notify(new TaskNotification('commented', $task, $actor, "{$actor->name} commented on \"{$task->title}\""));
+            }
+        }
+
+        $logger->logTask($task, $actor, 'comment_added', 'Added a comment');
+
+        $comment->load('user:id,name,username,profile_picture');
+
+        return response()->json(['data' => $comment], 201);
+    }
+
+    public function updateComment(Request $request, TaskComment $comment): JsonResponse
+    {
+        abort_if($comment->user_id !== $request->user()->id, 403);
+
+        $validated = $request->validate(['body' => ['required', 'string', 'max:5000']]);
+        $comment->update(['body' => $validated['body'], 'edited_at' => now()]);
+
+        return response()->json(['data' => $comment->load('user:id,name,username,profile_picture')]);
+    }
+
+    public function destroyComment(Request $request, TaskComment $comment): JsonResponse
+    {
+        abort_if($comment->user_id !== $request->user()->id, 403);
+        $comment->delete();
+
+        return response()->json(['message' => 'Comment deleted.']);
+    }
+
+    public function storeAttachment(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    {
+        Gate::authorize('attach', $task);
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+        ]);
+
+        $file = $request->file('file');
+        $path = $file->store("attachments/workspace-{$task->workspace_id}", 'local');
+
+        $attachment = TaskAttachment::create([
+            'task_id' => $task->id,
+            'user_id' => $request->user()->id,
+            'original_name' => $file->getClientOriginalName(),
+            'file_path' => $path,
+            'mime_type' => $file->getClientMimeType(),
+            'file_size' => $file->getSize(),
+        ]);
+
+        $logger->logTask($task, $request->user(), 'attachment_added', "Uploaded {$attachment->original_name}");
+
+        return response()->json([
+            'data' => [
+                'id' => $attachment->id,
+                'original_name' => $attachment->original_name,
+                'mime_type' => $attachment->mime_type,
+                'file_size' => $attachment->file_size,
+                'created_at' => $attachment->created_at?->toISOString(),
+                'download_url' => route('api.attachments.download', $attachment->id),
+            ],
+        ], 201);
+    }
+
+    public function downloadAttachment(TaskAttachment $attachment): StreamedResponse
+    {
+        Gate::authorize('view', $attachment->task);
+        abort_unless(Storage::disk('local')->exists($attachment->file_path), 404);
+
+        return Storage::disk('local')->download($attachment->file_path, $attachment->original_name);
+    }
+
+    public function destroyAttachment(TaskAttachment $attachment): JsonResponse
+    {
+        Gate::authorize('attach', $attachment->task);
+        Storage::disk('local')->delete($attachment->file_path);
+        $attachment->delete();
+
+        return response()->json(['message' => 'Attachment deleted.']);
+    }
+
+    public function storeSavedView(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace, 404);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'view_type' => ['required', 'in:list,kanban,calendar'],
+            'filters' => ['nullable', 'array'],
+            'sort' => ['nullable', 'array'],
+            'group_by' => ['nullable', 'string', 'max:40'],
+            'is_shared' => ['boolean'],
+        ]);
+
+        $view = SavedView::create([
+            'workspace_id' => $workspace->id,
+            'user_id' => $user->id,
+            ...$validated,
+        ]);
+
+        return response()->json(['data' => $view], 201);
+    }
+}

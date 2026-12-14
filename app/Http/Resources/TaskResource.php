@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class TaskResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'workspace_id' => $this->workspace_id,
+            'project_id' => $this->project_id,
+            'task_list_id' => $this->task_list_id,
+            'parent_id' => $this->parent_id,
+            'status_id' => $this->status_id,
+            'creator_id' => $this->creator_id,
+            'title' => $this->title,
+            'description' => $this->description,
+            'priority' => $this->priority,
+            'start_date' => $this->start_date?->toDateString(),
+            'due_date' => $this->due_date?->toDateString(),
+            'estimated_minutes' => $this->estimated_minutes,
+            'actual_minutes' => $this->actual_minutes,
+            'position' => $this->position,
+            'is_archived' => $this->is_archived,
+            'completed_at' => $this->completed_at?->toISOString(),
+            'created_at' => $this->created_at?->toISOString(),
+            'updated_at' => $this->updated_at?->toISOString(),
+            'status' => $this->whenLoaded('status', fn () => [
+                'id' => $this->status->id,
+                'name' => $this->status->name,
+                'slug' => $this->status->slug,
+                'color' => $this->status->color,
+                'is_completed' => $this->status->is_completed,
+            ]),
+            'project' => $this->whenLoaded('project', fn () => [
+                'id' => $this->project->id,
+                'name' => $this->project->name,
+                'color' => $this->project->color,
+            ]),
+            'list' => $this->whenLoaded('list', fn () => [
+                'id' => $this->list->id,
+                'name' => $this->list->name,
+            ]),
+            'creator' => new UserSummaryResource($this->whenLoaded('creator')),
+            'assignees' => UserSummaryResource::collection($this->whenLoaded('assignees')),
+            'tags' => $this->whenLoaded('tags', fn () => $this->tags->map(fn ($tag) => [
+                'id' => $tag->id,
+                'name' => $tag->name,
+                'color' => $tag->color,
+            ])),
+            'subtasks_count' => $this->subtasks_count ?? ($this->relationLoaded('subtasks') ? $this->subtasks->count() : 0),
+            'completed_subtasks_count' => $this->completed_subtasks_count ?? ($this->relationLoaded('subtasks') ? $this->subtasks->whereNotNull('completed_at')->count() : 0),
+            'comments_count' => $this->comments_count ?? ($this->relationLoaded('comments') ? $this->comments->count() : 0),
+            'attachments_count' => $this->attachments_count ?? ($this->relationLoaded('attachments') ? $this->attachments->count() : 0),
+            'subtasks' => TaskResource::collection($this->whenLoaded('subtasks')),
+            'comments' => $this->whenLoaded('comments', fn () => $this->comments->map(fn ($comment) => [
+                'id' => $comment->id,
+                'body' => $comment->body,
+                'mentions' => $comment->mentions,
+                'edited_at' => $comment->edited_at?->toISOString(),
+                'created_at' => $comment->created_at?->toISOString(),
+                'user' => $comment->user ? [
+                    'id' => $comment->user->id,
+                    'name' => $comment->user->name,
+                    'username' => $comment->user->username,
+                    'profile_picture' => $comment->user->profile_picture,
+                ] : null,
+            ])),
+            'attachments' => $this->whenLoaded('attachments', fn () => $this->attachments->map(fn ($att) => [
+                'id' => $att->id,
+                'original_name' => $att->original_name,
+                'mime_type' => $att->mime_type,
+                'file_size' => $att->file_size,
+                'created_at' => $att->created_at?->toISOString(),
+                'download_url' => route('api.attachments.download', $att->id),
+            ])),
+            'activities' => $this->whenLoaded('activities', fn () => $this->activities->map(fn ($act) => [
+                'id' => $act->id,
+                'action' => $act->action,
+                'description' => $act->description,
+                'properties' => $act->properties,
+                'created_at' => $act->created_at?->toISOString(),
+                'user' => $act->user ? [
+                    'id' => $act->user->id,
+                    'name' => $act->user->name,
+                    'username' => $act->user->username,
+                ] : null,
+            ])),
+        ];
+    }
+}

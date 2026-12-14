@@ -1,0 +1,205 @@
+<?php
+
+use App\Models\Project;
+use App\Models\ProjectMember;
+use App\Models\Task;
+use App\Models\TaskList;
+use App\Models\User;
+use App\Services\WorkspaceService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->withoutVite();
+});
+
+test('user can register, receive a default workspace, and log out', function () {
+    $this->post('/register', [
+        'name' => 'Jane Doe',
+        'username' => 'janedoe',
+        'email' => 'jane@example.com',
+        'password' => 'password123',
+        'password_confirmation' => 'password123',
+        'workspace_name' => 'Jane Team',
+    ])->assertRedirect('/dashboard');
+
+    $this->assertAuthenticated();
+    $user = User::where('email', 'jane@example.com')->firstOrFail();
+    expect($user->currentWorkspace->name)->toBe('Jane Team');
+
+    $this->post('/logout')->assertRedirect('/');
+    $this->assertGuest();
+});
+
+test('user can reset password with a valid token', function () {
+    $user = User::factory()->create(['email' => 'reset@example.com']);
+    $token = Password::createToken($user);
+
+    $this->post('/reset-password', [
+        'token' => $token,
+        'email' => 'reset@example.com',
+        'password' => 'newpassword123',
+        'password_confirmation' => 'newpassword123',
+    ])->assertRedirect('/');
+
+    $this->post('/login', [
+        'username' => 'reset@example.com',
+        'password' => 'newpassword123',
+    ])->assertRedirect('/dashboard');
+});
+
+test('workspace isolation blocks cross-workspace project and task access', function () {
+    $wsService = app(WorkspaceService::class);
+    $alice = User::factory()->create();
+    $bob = User::factory()->create();
+
+    $wsAlice = $wsService->createWorkspace($alice, ['name' => 'Alice WS']);
+    $wsBob = $wsService->createWorkspace($bob, ['name' => 'Bob WS']);
+
+    $aliceProject = Project::create([
+        'workspace_id' => $wsAlice->id,
+        'owner_id' => $alice->id,
+        'name' => 'Secret Project',
+    ]);
+    $aliceList = TaskList::create([
+        'workspace_id' => $wsAlice->id,
+        'project_id' => $aliceProject->id,
+        'name' => 'Dev',
+    ]);
+    $status = $wsAlice->statuses()->first();
+    $aliceTask = Task::create([
+        'workspace_id' => $wsAlice->id,
+        'project_id' => $aliceProject->id,
+        'task_list_id' => $aliceList->id,
+        'status_id' => $status->id,
+        'creator_id' => $alice->id,
+        'title' => 'Secret Task',
+    ]);
+
+    $this->actingAs($bob)->get("/projects/{$aliceProject->id}")->assertForbidden();
+    $this->actingAs($bob)->getJson("/api/tasks/{$aliceTask->id}")->assertForbidden();
+    $this->actingAs($bob)->putJson("/api/tasks/{$aliceTask->id}", ['title' => 'Hacked'])->assertForbidden();
+});
+
+test('project-level roles and viewer restrictions are enforced by backend', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create();
+    $viewer = User::factory()->create();
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Team WS']);
+    $wsService->addMember($ws, $viewer, 'Viewer');
+    $viewer->update(['current_workspace_id' => $ws->id]);
+
+    $project = Project::create([
+        'workspace_id' => $ws->id,
+        'owner_id' => $owner->id,
+        'name' => 'Website',
+    ]);
+    ProjectMember::create(['project_id' => $project->id, 'user_id' => $viewer->id, 'role' => 'viewer']);
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Development']);
+
+    // Viewer can view project, but cannot create tasks or lists
+    $this->actingAs($viewer)->get("/projects/{$project->id}")->assertOk();
+    $this->actingAs($viewer)->postJson('/api/tasks', [
+        'task_list_id' => $list->id,
+        'title' => 'Unauthorized Task',
+    ])->assertForbidden();
+});
+
+test('custom workspace roles can be created and assigned', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create();
+    $qa = User::factory()->create();
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Custom Role WS']);
+    $wsService->addMember($ws, $qa, 'Member');
+
+    $this->actingAs($owner)->post("/workspaces/{$ws->id}/roles", [
+        'name' => 'QA Lead',
+        'permissions' => ['view_workspace', 'view_projects', 'view_tasks', 'view_reports'],
+    ])->assertSessionHas('success');
+
+    $this->actingAs($owner)->put("/workspaces/{$ws->id}/members/{$qa->id}", [
+        'role_name' => 'QA Lead',
+    ])->assertSessionHas('success');
+
+    $this->assertDatabaseHas('workspace_members', [
+        'workspace_id' => $ws->id,
+        'user_id' => $qa->id,
+        'role_name' => 'QA Lead',
+    ]);
+});
+
+test('task CRUD, subtasks, assignments, comments, attachments, kanban reorder, and saved views work', function () {
+    Storage::fake('local');
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'owneruser']);
+    $teammate = User::factory()->create(['username' => 'teammate']);
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Eng WS']);
+    $wsService->addMember($ws, $teammate, 'Member');
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Portal']);
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Sprint 1']);
+    $todo = $ws->statuses()->where('slug', 'to-do')->first();
+    $done = $ws->statuses()->where('slug', 'done')->first();
+
+    // Create task via API
+    $createRes = $this->actingAs($owner)->postJson('/api/tasks', [
+        'task_list_id' => $list->id,
+        'status_id' => $todo->id,
+        'title' => 'Build Kanban',
+        'priority' => 'high',
+        'assignee_ids' => [$teammate->id],
+    ])->assertCreated();
+
+    $taskId = $createRes->json('data.id');
+    expect($teammate->fresh()->unreadNotifications()->count())->toBe(1);
+
+    // Add subtask
+    $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/subtasks", [
+        'title' => 'Write DnD handler',
+    ])->assertCreated();
+
+    // Add comment with @mention
+    $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/comments", [
+        'body' => 'Check this @teammate',
+    ])->assertCreated();
+    expect($teammate->fresh()->unreadNotifications()->count())->toBe(2);
+
+    // Upload attachment
+    $attRes = $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/attachments", [
+        'file' => UploadedFile::fake()->create('spec.pdf', 100),
+    ])->assertCreated();
+    $this->assertDatabaseHas('task_attachments', ['id' => $attRes->json('data.id')]);
+
+    // Kanban reorder & status change to Done
+    $this->actingAs($owner)->postJson('/api/tasks/reorder', [
+        'status_id' => $done->id,
+        'ordered_ids' => [$taskId],
+    ])->assertOk();
+
+    $task = Task::findOrFail($taskId);
+    expect($task->status_id)->toBe($done->id);
+    expect($task->completed_at)->not->toBeNull();
+
+    // Saved view
+    $this->actingAs($owner)->postJson('/api/saved-views', [
+        'name' => 'High Priority',
+        'project_id' => $project->id,
+        'view_type' => 'list',
+        'filters' => ['priority' => 'high'],
+    ])->assertCreated();
+
+    // List filtering API
+    $this->actingAs($owner)->getJson('/api/tasks?priority=high')
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+
+    // Dashboard & Calendar Inertia pages render
+    $this->actingAs($owner)->get('/dashboard')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Dashboard'));
+    $this->actingAs($owner)->get('/calendar')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Calendar/Index'));
+});
