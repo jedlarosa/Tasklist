@@ -26,7 +26,8 @@ export default function Dashboard({
   ];
 
   const statusChartOptions = {
-    chart: { type: 'donut', fontFamily: 'Outfit, sans-serif', toolbar: { show: false } },
+    chart: { type: 'donut', height: 220, fontFamily: 'Outfit, sans-serif', toolbar: { show: false } },
+    series: tasksByStatus.map((s) => Number(s.count)),
     labels: tasksByStatus.map((s) => s.name),
     colors: tasksByStatus.map((s) => s.color || '#465fff'),
     legend: { position: 'bottom', labels: { colors: '#98a2b3' } },
@@ -134,12 +135,7 @@ export default function Dashboard({
             <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
               <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-white">Tasks by Status</h2>
               {tasksByStatus.length > 0 ? (
-                <ApexChart
-                  options={statusChartOptions}
-                  series={tasksByStatus.map((s) => Number(s.count))}
-                  type="donut"
-                  height={220}
-                />
+                <ApexChart options={statusChartOptions} />
               ) : (
                 <p className="py-6 text-center text-xs text-gray-400">No tasks yet.</p>
               )}
