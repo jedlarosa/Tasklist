@@ -1,51 +1,70 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import useClickOutside from '../lib/useClickOutside';
+import Modal from './UI/Modal';
 import {
   IconCalendar,
   IconCheckSquare,
   IconChevronDown,
+  IconChevronRight,
   IconFolder,
   IconGrid,
   IconInbox,
   IconList,
-  IconMenuDots,
   IconPlus,
   IconSettings,
   IconUsers,
 } from './Icons';
 
-const navItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: IconGrid },
+const coreNav = [
+  { key: 'dashboard', label: 'Home', href: '/dashboard', icon: IconGrid },
   { key: 'my-tasks', label: 'My Tasks', href: '/my-tasks', icon: IconCheckSquare },
   { key: 'inbox', label: 'Inbox', href: '/inbox', icon: IconInbox, badgeKey: 'unread_count' },
-  { key: 'projects', label: 'Projects', href: '/projects', icon: IconFolder },
   { key: 'tasks', label: 'All Tasks', href: '/tasks', icon: IconList },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: IconCalendar },
-  { key: 'settings', label: 'Settings', href: '/settings/workspace', icon: IconSettings },
-  { key: 'crud', label: 'Team Directory', href: '/crud', icon: IconUsers },
 ];
 
-export default function Sidebar({ sidebarToggle }) {
+export default function Sidebar({ sidebarToggle, onCloseMobile }) {
   const { url, props } = usePage();
   const currentPath = url.split('?')[0];
+  const queryParams = new URLSearchParams(url.split('?')[1] || '');
+  const activeListQuery = queryParams.get('list_id');
+
   const workspace = props.workspace;
   const currentWorkspace = workspace?.current;
   const workspaces = workspace?.list || [];
   const unreadCount = props.notifications?.unread_count || 0;
+  const sidebarProjects = props.sidebar?.projects || [];
 
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
-  const [createModalOpen, setCreateModalOpen] = useState(false);
-  const wsRef = useRef(null);
-
-  useClickOutside(wsRef, () => setWsDropdownOpen(false), wsDropdownOpen);
-
-  const { data, setData, post, processing, reset } = useForm({
-    name: '',
-    description: '',
+  const [createWsOpen, setCreateWsOpen] = useState(false);
+  const [createProjOpen, setCreateProjOpen] = useState(false);
+  const [expandedProjects, setExpandedProjects] = useState(() => {
+    const match = currentPath.match(/^\/projects\/(\d+)/);
+    return match ? [Number(match[1])] : sidebarProjects.slice(0, 2).map((p) => p.id);
   });
 
+  const wsRef = useRef(null);
+  useClickOutside(wsRef, () => setWsDropdownOpen(false), wsDropdownOpen);
+
+  useEffect(() => {
+    const match = currentPath.match(/^\/projects\/(\d+)/);
+    if (match) {
+      const pid = Number(match[1]);
+      setExpandedProjects((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
+    }
+  }, [currentPath]);
+
+  const wsForm = useForm({ name: '', description: '' });
+  const projForm = useForm({ name: '', color: '#7b68ee', description: '' });
+
   const isActive = (href) => currentPath === href || currentPath.startsWith(`${href}/`);
+
+  const toggleProjectExpand = (projectId) => {
+    setExpandedProjects((prev) =>
+      prev.includes(projectId) ? prev.filter((id) => id !== projectId) : [...prev, projectId]
+    );
+  };
 
   const handleSwitchWorkspace = (workspaceId) => {
     setWsDropdownOpen(false);
@@ -54,10 +73,20 @@ export default function Sidebar({ sidebarToggle }) {
 
   const handleCreateWorkspace = (e) => {
     e.preventDefault();
-    post('/workspaces', {
+    wsForm.post('/workspaces', {
       onSuccess: () => {
-        reset();
-        setCreateModalOpen(false);
+        wsForm.reset();
+        setCreateWsOpen(false);
+      },
+    });
+  };
+
+  const handleCreateProject = (e) => {
+    e.preventDefault();
+    projForm.post('/projects', {
+      onSuccess: () => {
+        projForm.reset();
+        setCreateProjOpen(false);
       },
     });
   };
@@ -65,220 +94,410 @@ export default function Sidebar({ sidebarToggle }) {
   return (
     <>
       <aside
-        className={`sidebar fixed left-0 top-0 z-9999 flex h-screen w-[280px] flex-col justify-between overflow-y-hidden border-r border-gray-200/80 bg-white px-4 dark:border-gray-800 dark:bg-[#0b0f19] lg:static lg:translate-x-0 ${
-          sidebarToggle ? 'translate-x-0 lg:w-[86px]' : '-translate-x-full'
+        className={`sidebar fixed left-0 top-0 z-9999 flex h-screen w-[264px] shrink-0 flex-col justify-between overflow-y-hidden border-r border-slate-200/90 bg-white dark:border-slate-800/80 dark:bg-[#0d111d] lg:static lg:translate-x-0 ${
+          sidebarToggle ? 'translate-x-0 lg:w-[76px]' : '-translate-x-full'
         }`}
       >
-        <div>
-          {/* CYBERWRATH BRAND HEADER */}
-          <div
-            className={`sidebar-header flex items-center gap-2 pb-5 pt-6 ${
-              sidebarToggle ? 'justify-center' : 'justify-between px-1'
-            }`}
-          >
-            <Link href="/dashboard" className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 via-indigo-500 to-sky-500 text-sm font-black tracking-tight text-white shadow-md shadow-brand-500/25">
-                CW
-              </div>
-              {!sidebarToggle && (
-                <div className="leading-tight">
-                  <span className="block text-base font-bold tracking-tight text-gray-900 dark:text-white">
-                    CyberWrath
-                  </span>
-                  <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-brand-500 dark:text-sky-400">
-                    Project Ops
-                  </span>
-                </div>
-              )}
-            </Link>
-          </div>
-
-          {/* WORKSPACE SWITCHER */}
-          {!sidebarToggle && currentWorkspace && (
-            <div ref={wsRef} className="relative mb-5">
-              <button
-                type="button"
-                onClick={() => setWsDropdownOpen((v) => !v)}
-                className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-gray-50/80 px-3 py-2.5 text-left transition hover:border-brand-300 hover:bg-white dark:border-gray-800 dark:bg-white/[0.03] dark:hover:border-brand-500/40"
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* WORKSPACE SWITCHER HEADER */}
+          <div className="border-b border-slate-100 px-3 py-3 dark:border-slate-800/80">
+            {sidebarToggle ? (
+              <Link
+                href="/dashboard"
+                className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#7b68ee] via-[#5b4ee4] to-[#0ea5e9] text-xs font-black text-white shadow-sm"
+                title={currentWorkspace?.name || 'CyberWrath'}
               >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-500/15" />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">
-                      {currentWorkspace.name}
-                    </p>
-                    <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
-                      {currentWorkspace.role_name || 'Member'}
-                    </p>
-                  </div>
-                </div>
-                <IconChevronDown className={`shrink-0 text-gray-400 transition ${wsDropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {wsDropdownOpen && (
-                <div className="absolute left-0 right-0 z-50 mt-2 rounded-xl border border-gray-200 bg-white p-2 shadow-xl dark:border-gray-800 dark:bg-[#111827]">
-                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    Switch Workspace
-                  </p>
-                  <div className="max-h-48 space-y-1 overflow-y-auto">
-                    {workspaces.map((ws) => (
-                      <button
-                        key={ws.id}
-                        type="button"
-                        onClick={() => handleSwitchWorkspace(ws.id)}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition ${
-                          ws.id === currentWorkspace.id
-                            ? 'bg-brand-50 font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
-                            : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
-                        }`}
-                      >
-                        <span className="truncate">{ws.name}</span>
-                        <span className="ml-2 text-[11px] text-gray-400">{ws.role_name}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-2 border-t border-gray-100 pt-2 dark:border-gray-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWsDropdownOpen(false);
-                        setCreateModalOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-500/10"
-                    >
-                      <IconPlus className="h-4 w-4" />
-                      Create Workspace
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="no-scrollbar flex flex-col overflow-y-auto duration-300 ease-linear">
-            <nav>
-              <div>
-                <h3 className="mb-2.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                  <span className={`menu-group-title ${sidebarToggle ? 'lg:hidden' : ''}`}>Navigation</span>
-                  <IconMenuDots
-                    className={`mx-auto fill-current menu-group-icon ${
-                      sidebarToggle ? 'hidden lg:block' : 'hidden'
-                    }`}
-                  />
-                </h3>
-
-                <ul className="mb-6 flex flex-col gap-1">
-                  {navItems.map((item) => {
-                    const active = isActive(item.href);
-                    const Icon = item.icon;
-                    const badge = item.badgeKey === 'unread_count' && unreadCount > 0 ? unreadCount : null;
-
-                    return (
-                      <li key={item.key}>
-                        <Link
-                          href={item.href}
-                          className={`menu-item group relative flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                            active
-                              ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
-                              : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.04] dark:hover:text-gray-200'
-                          }`}
-                        >
-                          {active && (
-                            <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-500" />
-                          )}
-                          <span className="flex items-center gap-3">
-                            <Icon className={`h-5 w-5 ${active ? 'text-brand-500 dark:text-brand-400' : 'text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300'}`} />
-                            <span className={`menu-item-text ${sidebarToggle ? 'lg:hidden' : ''}`}>
-                              {item.label}
-                            </span>
-                          </span>
-                          {badge && !sidebarToggle && (
-                            <span className="rounded-full bg-brand-500 px-2 py-0.5 text-[11px] font-bold text-white">
-                              {badge}
-                            </span>
-                          )}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </nav>
-          </div>
-        </div>
-
-        {/* Agency Footer */}
-        {!sidebarToggle && (
-          <div className="border-t border-gray-100 py-4 dark:border-gray-800/80">
-            <a
-              href="https://cyberwrath.tech"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2.5 text-xs transition hover:bg-gray-100 dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
-            >
-              <div>
-                <p className="font-semibold text-gray-800 dark:text-gray-200">cyberwrath.tech</p>
-                <p className="text-[11px] text-gray-400">Agency Delivery Suite</p>
-              </div>
-              <span className="text-brand-500">↗</span>
-            </a>
-          </div>
-        )}
-      </aside>
-
-      {createModalOpen && (
-        <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-[#111827]">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create Workspace</h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Each workspace isolates client projects, lists, tasks, and team roles.
-            </p>
-            <form onSubmit={handleCreateWorkspace} className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Workspace Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={data.name}
-                  onChange={(e) => setData('name', e.target.value)}
-                  placeholder="e.g. CyberWrath Client Ops"
-                  className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-3.5 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Description
-                </label>
-                <textarea
-                  rows={2}
-                  value={data.description}
-                  onChange={(e) => setData('description', e.target.value)}
-                  placeholder="Optional description..."
-                  className="w-full rounded-lg border border-gray-300 bg-transparent p-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:text-white"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
+                {(currentWorkspace?.name || 'CW').slice(0, 2).toUpperCase()}
+              </Link>
+            ) : (
+              <div ref={wsRef} className="relative">
                 <button
                   type="button"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                  onClick={() => setWsDropdownOpen((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-100 dark:hover:bg-white/[0.05]"
                 >
-                  Cancel
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#7b68ee] via-[#5b4ee4] to-[#0ea5e9] text-xs font-black text-white shadow-xs">
+                      {(currentWorkspace?.name || 'CW').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                        {currentWorkspace?.name || 'CyberWrath'}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {currentWorkspace?.role_name || 'Member'} • Workspace
+                      </p>
+                    </div>
+                  </div>
+                  <IconChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${wsDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
-                <button
-                  type="submit"
-                  disabled={processing}
-                  className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
-                >
-                  Create
-                </button>
+
+                {wsDropdownOpen && (
+                  <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#131929]">
+                    <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Workspaces
+                    </p>
+                    <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                      {workspaces.map((ws) => (
+                        <button
+                          key={ws.id}
+                          type="button"
+                          onClick={() => handleSwitchWorkspace(ws.id)}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                            ws.id === currentWorkspace?.id
+                              ? 'bg-indigo-50 font-semibold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                              : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <span className="truncate">{ws.name}</span>
+                          <span className="ml-2 text-[10px] text-slate-400">{ws.role_name}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWsDropdownOpen(false);
+                          setCreateWsOpen(true);
+                        }}
+                        className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#6b5ce7] hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
+                      >
+                        <IconPlus className="h-3.5 w-3.5" />
+                        New Workspace
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </form>
+            )}
+          </div>
+
+          {/* SCROLLABLE NAV + CLICKUP SPACES/PROJECTS TREE */}
+          <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto px-2.5 py-3">
+            {/* Core Views */}
+            <ul className="space-y-0.5">
+              {coreNav.map((item) => {
+                const active = isActive(item.href);
+                const Icon = item.icon;
+                const badge = item.badgeKey === 'unread_count' && unreadCount > 0 ? unreadCount : null;
+
+                return (
+                  <li key={item.key}>
+                    <Link
+                      href={item.href}
+                      onClick={() => onCloseMobile?.()}
+                      title={item.label}
+                      className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+                        active
+                          ? 'bg-indigo-50/90 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.04] dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${
+                            active
+                              ? 'text-[#5b4ee4] dark:text-indigo-300'
+                              : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300'
+                          }`}
+                        />
+                        <span className={sidebarToggle ? 'lg:hidden' : ''}>{item.label}</span>
+                      </span>
+                      {badge && !sidebarToggle && (
+                        <span className="rounded-full bg-[#5b4ee4] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {badge}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {/* Spaces / Projects & Nested Lists Tree */}
+            {!sidebarToggle && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between px-2">
+                  <Link
+                    href="/projects"
+                    className="text-[11px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    Projects
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setCreateProjOpen(true)}
+                    title="New Project"
+                    className="rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/[0.06] dark:hover:text-white"
+                  >
+                    <IconPlus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-0.5">
+                  {sidebarProjects.map((project) => {
+                    const projectActive = currentPath === `/projects/${project.id}` && !activeListQuery;
+                    const projectInPath = currentPath === `/projects/${project.id}`;
+                    const expanded = expandedProjects.includes(project.id);
+
+                    return (
+                      <div key={project.id}>
+                        <div
+                          className={`group flex items-center justify-between rounded-lg px-1.5 py-1.5 text-[13px] transition ${
+                            projectActive
+                              ? 'bg-indigo-50/90 font-semibold text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                              : projectInPath
+                                ? 'bg-slate-100/70 font-medium text-slate-900 dark:bg-white/[0.04] dark:text-white'
+                                : 'text-slate-700 hover:bg-slate-100/70 dark:text-slate-300 dark:hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleProjectExpand(project.id)}
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-white/10"
+                              aria-label="Toggle project lists"
+                            >
+                              {expanded ? (
+                                <IconChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <IconChevronRight className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+
+                            <Link
+                              href={`/projects/${project.id}`}
+                              onClick={() => onCloseMobile?.()}
+                              className="flex min-w-0 flex-1 items-center gap-2 py-0.5"
+                            >
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                                style={{ backgroundColor: project.color || '#7b68ee' }}
+                              />
+                              <span className="truncate">{project.name}</span>
+                            </Link>
+                          </div>
+
+                          <span className="ml-1.5 text-[11px] font-medium text-slate-400">
+                            {project.open_tasks_count ?? 0}
+                          </span>
+                        </div>
+
+                        {expanded && (project.lists || []).length > 0 && (
+                          <ul className="ml-5 mt-0.5 space-y-0.5 border-l border-slate-200/80 pl-2 dark:border-slate-800">
+                            {project.lists.map((list) => {
+                              const listActive =
+                                currentPath === `/projects/${project.id}` && String(activeListQuery) === String(list.id);
+
+                              return (
+                                <li key={list.id}>
+                                  <Link
+                                    href={`/projects/${project.id}?list_id=${list.id}`}
+                                    onClick={() => onCloseMobile?.()}
+                                    className={`flex items-center justify-between rounded-md px-2 py-1 text-xs transition ${
+                                      listActive
+                                        ? 'bg-indigo-50 font-semibold text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                                        : 'text-slate-500 hover:bg-slate-100/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.04] dark:hover:text-slate-200'
+                                    }`}
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
+                                      <span className="truncate">{list.name}</span>
+                                    </span>
+                                    <span className="ml-1 text-[10px] text-slate-400">{list.open_tasks_count ?? 0}</span>
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {sidebarProjects.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCreateProjOpen(true)}
+                      className="flex w-full items-center gap-2 rounded-lg border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-500 hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-800 dark:text-slate-400"
+                    >
+                      <IconPlus className="h-3.5 w-3.5" /> Create your first project
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {sidebarToggle && (
+              <div className="flex justify-center">
+                <Link
+                  href="/projects"
+                  title="Projects"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                    isActive('/projects')
+                      ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                      : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <IconFolder className="h-4 w-4" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
-      )}
+
+        {/* Bottom Workspace Admin Links */}
+        <div className="border-t border-slate-100 px-2.5 py-2.5 dark:border-slate-800/80">
+          <div className="space-y-0.5">
+            <Link
+              href="/projects"
+              onClick={() => onCloseMobile?.()}
+              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                currentPath === '/projects'
+                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+              }`}
+            >
+              <IconFolder className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className={sidebarToggle ? 'lg:hidden' : ''}>All Projects</span>
+            </Link>
+            <Link
+              href="/settings/workspace"
+              onClick={() => onCloseMobile?.()}
+              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                isActive('/settings')
+                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+              }`}
+            >
+              <IconSettings className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className={sidebarToggle ? 'lg:hidden' : ''}>Workspace Settings</span>
+            </Link>
+            <Link
+              href="/crud"
+              onClick={() => onCloseMobile?.()}
+              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                isActive('/crud')
+                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+              }`}
+            >
+              <IconUsers className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className={sidebarToggle ? 'lg:hidden' : ''}>Team Directory</span>
+            </Link>
+          </div>
+        </div>
+      </aside>
+
+      {/* Create Workspace Modal */}
+      <Modal
+        isOpen={createWsOpen}
+        onClose={() => setCreateWsOpen(false)}
+        title="Create Workspace"
+        subtitle="Isolate client projects, lists, tasks, and team permissions."
+      >
+        <form onSubmit={handleCreateWorkspace} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Workspace Name *</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={wsForm.data.name}
+              onChange={(e) => wsForm.setData('name', e.target.value)}
+              placeholder="e.g. CyberWrath Client Ops"
+              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-hidden dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Description</label>
+            <textarea
+              rows={2}
+              value={wsForm.data.description}
+              onChange={(e) => wsForm.setData('description', e.target.value)}
+              placeholder="Optional summary..."
+              className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-hidden dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateWsOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={wsForm.processing}
+              className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4c3fd3] disabled:opacity-60"
+            >
+              Create Workspace
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Quick Create Project Modal from Sidebar */}
+      <Modal
+        isOpen={createProjOpen}
+        onClose={() => setCreateProjOpen(false)}
+        title="New Project"
+        subtitle="Creates a project space with default lists ready for tasks."
+      >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Project Name *</label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={projForm.data.name}
+                onChange={(e) => projForm.setData('name', e.target.value)}
+                placeholder="e.g. Website Rebuild"
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-hidden dark:border-slate-700 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Color</label>
+              <input
+                type="color"
+                value={projForm.data.color}
+                onChange={(e) => projForm.setData('color', e.target.value)}
+                className="h-10 w-14 cursor-pointer rounded-xl border border-slate-300 bg-transparent p-1 dark:border-slate-700"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Description</label>
+            <textarea
+              rows={2}
+              value={projForm.data.description}
+              onChange={(e) => projForm.setData('description', e.target.value)}
+              placeholder="Goals, deliverables, or client notes..."
+              className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-hidden dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateProjOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={projForm.processing}
+              className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4c3fd3] disabled:opacity-60"
+            >
+              Create Project
+            </button>
+          </div>
+        </form>
+      </Modal>
     </>
   );
 }

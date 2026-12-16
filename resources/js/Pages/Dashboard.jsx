@@ -1,7 +1,14 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '../Layouts/AuthenticatedLayout';
 import FlashMessage from '../Components/FlashMessage';
 import ApexChart from '../Components/ApexChart';
+import { Avatar } from '../Components/UI/Avatar';
+import PriorityFlag from '../Components/UI/PriorityFlag';
+import StatusPill from '../Components/UI/StatusPill';
+import TaskCreateModal from '../Components/Tasks/TaskCreateModal';
+import TaskDetailDrawer from '../Components/Tasks/TaskDetailDrawer';
+import { IconCalendar, IconFolder, IconPlus } from '../Components/Icons';
 
 export default function Dashboard({
   stats = {},
@@ -11,118 +18,130 @@ export default function Dashboard({
   recentlyUpdated = [],
   myAssignedTasks = [],
   projects = [],
+  workspaceMembers = [],
+  tags = [],
   recentActivity = [],
 }) {
   const { auth, workspace } = usePage().props;
+  const statuses = workspace?.current?.statuses || [];
+
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const statCards = [
-    { label: 'Total Tasks', value: stats.total ?? 0, bar: 'bg-brand-500', accent: 'text-gray-900 dark:text-white' },
-    { label: 'Completed', value: stats.completed ?? 0, bar: 'bg-emerald-500', accent: 'text-emerald-600 dark:text-emerald-400' },
-    { label: 'In Progress', value: stats.in_progress ?? 0, bar: 'bg-sky-500', accent: 'text-sky-600 dark:text-sky-400' },
-    { label: 'Overdue', value: stats.overdue ?? 0, bar: 'bg-red-500', accent: 'text-red-500' },
-    { label: 'Due Today', value: stats.due_today ?? 0, bar: 'bg-amber-500', accent: 'text-amber-500' },
-    { label: 'Upcoming', value: stats.upcoming ?? 0, bar: 'bg-indigo-500', accent: 'text-indigo-500' },
-    { label: 'Completion Rate', value: `${stats.completion_rate ?? 0}%`, bar: 'bg-brand-500', accent: 'text-brand-500' },
+    { label: 'Total Tasks', value: stats.total ?? 0, dot: 'bg-slate-400', accent: 'text-slate-900 dark:text-white' },
+    { label: 'Completed', value: stats.completed ?? 0, dot: 'bg-emerald-500', accent: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'In Progress', value: stats.in_progress ?? 0, dot: 'bg-[#5b4ee4]', accent: 'text-[#5b4ee4] dark:text-indigo-400' },
+    { label: 'Overdue', value: stats.overdue ?? 0, dot: 'bg-rose-500', accent: 'text-rose-600 dark:text-rose-400' },
+    { label: 'Due Today', value: stats.due_today ?? 0, dot: 'bg-amber-500', accent: 'text-amber-600 dark:text-amber-400' },
+    { label: 'Upcoming', value: stats.upcoming ?? 0, dot: 'bg-sky-500', accent: 'text-sky-600 dark:text-sky-400' },
+    { label: 'Completion', value: `${stats.completion_rate ?? 0}%`, dot: 'bg-emerald-500', accent: 'text-slate-900 dark:text-white' },
   ];
 
   const statusChartOptions = {
-    chart: { type: 'donut', height: 220, fontFamily: 'Outfit, sans-serif', toolbar: { show: false } },
+    chart: { type: 'donut', height: 210, fontFamily: 'Outfit, sans-serif', toolbar: { show: false } },
     series: tasksByStatus.map((s) => Number(s.count)),
     labels: tasksByStatus.map((s) => s.name),
-    colors: tasksByStatus.map((s) => s.color || '#465fff'),
-    legend: { position: 'bottom', labels: { colors: '#98a2b3' } },
+    colors: tasksByStatus.map((s) => s.color || '#5b4ee4'),
+    legend: { position: 'bottom', labels: { colors: '#94a3b8' }, fontSize: '11px' },
     dataLabels: { enabled: false },
     stroke: { width: 0 },
   };
 
   return (
     <AuthenticatedLayout>
-      <Head title="Dashboard" />
-      <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
+      <Head title="Home" />
+      <main className="mx-auto w-full max-w-screen-2xl space-y-5 p-4 md:p-6">
         <FlashMessage />
 
-        {/* CyberWrath Executive Banner */}
-        <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-gradient-to-r from-[#0b0f19] via-[#111827] to-[#161950] p-6 text-white shadow-sm dark:border-gray-800">
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-                CyberWrath Delivery Command
+        {/* ClickUp Home Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-6 py-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300">
+                {workspace?.current?.name || 'Workspace'}
               </span>
-              <h1 className="mt-2 text-2xl font-bold tracking-tight">
-                Welcome back, {auth?.user?.name}
-              </h1>
-              <p className="mt-1 text-sm text-gray-300">
-                Active Workspace: <span className="font-semibold text-white">{workspace?.current?.name}</span>
-              </p>
+              <span className="text-xs text-slate-400">•</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {workspaceMembers.length} team member{workspaceMembers.length === 1 ? '' : 's'}
+              </span>
             </div>
-            <div className="flex flex-wrap gap-2.5">
-              <Link
-                href="/tasks"
-                className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/20"
-              >
-                All Tasks
-              </Link>
-              <Link
-                href="/calendar"
-                className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-xs transition hover:bg-white/20"
-              >
-                Calendar
-              </Link>
-              <Link
-                href="/projects"
-                className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-brand-500/30 transition hover:bg-brand-600"
-              >
-                Open Projects
-              </Link>
-            </div>
+            <h1 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Good day, {auth?.user?.name}
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/calendar"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.03] dark:text-slate-200"
+            >
+              <IconCalendar className="h-3.5 w-3.5 text-slate-400" /> Calendar
+            </Link>
+            <Link
+              href="/projects"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.03] dark:text-slate-200"
+            >
+              <IconFolder className="h-3.5 w-3.5 text-slate-400" /> Projects
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              disabled={projects.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#4c3fd3] disabled:opacity-50"
+            >
+              <IconPlus className="h-3.5 w-3.5" /> New Task
+            </button>
           </div>
         </div>
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 xl:grid-cols-7">
+        {/* KPI Row */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
           {statCards.map((card) => (
             <div
               key={card.label}
-              className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+              className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]"
             >
-              <span className={`absolute left-0 right-0 top-0 h-1 ${card.bar}`} />
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{card.label}</p>
-              <p className={`mt-2 text-2xl font-bold ${card.accent}`}>{card.value}</p>
+              <div className="flex items-center gap-1.5">
+                <span className={`h-2 w-2 rounded-full ${card.dot}`} />
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{card.label}</p>
+              </div>
+              <p className={`mt-2 text-2xl font-bold tracking-tight ${card.accent}`}>{card.value}</p>
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* My Assigned Tasks */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 lg:col-span-2 dark:border-gray-800 dark:bg-white/[0.03]">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">My Assigned Tasks</h2>
-              <Link href="/my-tasks" className="text-xs font-semibold text-brand-500 hover:underline">
-                View All →
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* My Work Card */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs lg:col-span-7 dark:border-slate-800 dark:bg-[#111625]">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Work</h2>
+              <Link href="/my-tasks" className="text-xs font-semibold text-[#5b4ee4] hover:underline dark:text-indigo-400">
+                Open My Tasks →
               </Link>
             </div>
             {myAssignedTasks.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500">No open tasks assigned to you.</p>
+              <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400 dark:border-slate-800">
+                No open tasks assigned to you right now.
+              </div>
             ) : (
-              <div className="divide-y divide-gray-100 dark:divide-gray-800">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {myAssignedTasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between py-3 text-sm">
-                    <div className="min-w-0">
-                      <Link href={`/projects/${t.project_id}`} className="font-medium text-gray-900 hover:text-brand-500 dark:text-white">
-                        {t.title}
-                      </Link>
-                      <p className="text-xs text-gray-400">
-                        {t.project?.name} • {t.list?.name}
+                  <div
+                    key={t.id}
+                    onClick={() => setSelectedTaskId(t.id)}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-slate-800 dark:text-slate-100">{t.title}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {t.project?.name} {t.list ? `• ${t.list.name}` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white"
-                        style={{ backgroundColor: t.status?.color || '#64748b' }}
-                      >
-                        {t.status?.name}
-                      </span>
-                      <span className="text-xs text-gray-400">{t.due_date || 'No due'}</span>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <PriorityFlag priority={t.priority} compact showLabel={false} />
+                      <StatusPill status={t.status} size="xs" />
+                      <span className="w-20 text-right text-[11px] text-slate-400">{t.due_date || 'No due'}</span>
                     </div>
                   </div>
                 ))}
@@ -130,24 +149,53 @@ export default function Dashboard({
             )}
           </div>
 
-          {/* Tasks by Status Chart + Priority */}
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-              <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-white">Tasks by Status</h2>
+          {/* Right Column: Status Chart + Team Workload */}
+          <div className="space-y-5 lg:col-span-5">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Tasks by Status</h2>
+                <div className="flex gap-2 text-[11px] text-slate-400">
+                  {['urgent', 'high'].map((p) => (
+                    <span key={p} className="capitalize">
+                      {p}: <strong className="text-slate-700 dark:text-slate-200">{tasksByPriority[p] ?? 0}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
               {tasksByStatus.length > 0 ? (
                 <ApexChart options={statusChartOptions} />
               ) : (
-                <p className="py-6 text-center text-xs text-gray-400">No tasks yet.</p>
+                <p className="py-8 text-center text-xs text-slate-400">Create tasks to view status distribution.</p>
               )}
             </div>
 
-            <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-              <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-white">Tasks by Priority</h2>
-              <div className="grid grid-cols-2 gap-2.5 text-sm">
-                {['urgent', 'high', 'normal', 'low'].map((p) => (
-                  <div key={p} className="rounded-xl border border-gray-100 p-3 dark:border-gray-800">
-                    <p className="text-xs capitalize text-gray-500">{p}</p>
-                    <p className="mt-1 text-lg font-bold text-gray-900 dark:text-white">{tasksByPriority[p] ?? 0}</p>
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Team Workload</h2>
+                <Link href="/settings/workspace" className="text-xs font-semibold text-[#5b4ee4] hover:underline dark:text-indigo-400">
+                  Manage Team
+                </Link>
+              </div>
+              <div className="space-y-2.5">
+                {workspaceMembers.map((m) => (
+                  <div key={m.id} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar user={m} size="sm" />
+                      <div>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">{m.name}</p>
+                        <p className="text-[10px] text-slate-400">{m.role_name}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {m.open_tasks ?? 0} open
+                      </span>
+                      {(m.overdue_tasks ?? 0) > 0 && (
+                        <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+                          {m.overdue_tasks} late
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -155,23 +203,32 @@ export default function Dashboard({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Bottom 3-Column Row */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Project Progress */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-            <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-white">Project Progress</h2>
-            <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Projects</h2>
+              <Link href="/projects" className="text-xs font-semibold text-[#5b4ee4] hover:underline dark:text-indigo-400">
+                All Projects
+              </Link>
+            </div>
+            <div className="space-y-3.5">
               {projects.map((p) => (
                 <div key={p.id}>
-                  <div className="mb-1 flex items-center justify-between text-sm">
-                    <Link href={`/projects/${p.id}`} className="font-medium text-gray-800 hover:text-brand-500 dark:text-gray-200">
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <Link href={`/projects/${p.id}`} className="flex items-center gap-2 font-semibold text-slate-800 hover:text-[#5b4ee4] dark:text-slate-200">
+                      <span className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: p.color || '#5b4ee4' }} />
                       {p.name}
                     </Link>
-                    <span className="text-xs font-semibold text-gray-500">{p.progress}%</span>
+                    <span className="font-semibold text-slate-500">
+                      {p.completed_tasks}/{p.tasks_count ?? p.total_tasks} ({p.progress}%)
+                    </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                     <div
-                      className="h-full rounded-full"
-                      style={{ width: `${p.progress}%`, backgroundColor: p.color || '#465fff' }}
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${p.progress}%`, backgroundColor: p.color || '#5b4ee4' }}
                     />
                   </div>
                 </div>
@@ -180,36 +237,39 @@ export default function Dashboard({
           </div>
 
           {/* Upcoming Deadlines */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-            <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-white">Upcoming Deadlines</h2>
-            <div className="space-y-3">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+            <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">Upcoming Deadlines</h2>
+            <div className="space-y-2.5">
               {upcomingDeadlines.length === 0 ? (
-                <p className="text-sm text-gray-500">No upcoming deadlines.</p>
+                <p className="text-xs text-slate-400">No upcoming deadlines.</p>
               ) : (
                 upcomingDeadlines.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between text-sm">
-                    <Link href={`/projects/${t.project_id}`} className="truncate font-medium text-gray-800 hover:text-brand-500 dark:text-gray-200">
-                      {t.title}
-                    </Link>
-                    <span className="ml-2 shrink-0 text-xs text-gray-500">{t.due_date}</span>
-                  </div>
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedTaskId(t.id)}
+                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-slate-50 dark:hover:bg-white/[0.03]"
+                  >
+                    <span className="truncate font-medium text-slate-800 dark:text-slate-200">{t.title}</span>
+                    <span className="ml-2 shrink-0 text-[11px] font-medium text-slate-400">{t.due_date}</span>
+                  </button>
                 ))
               )}
             </div>
           </div>
 
           {/* Recent Activity */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-            <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-white">Recent Activity</h2>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+            <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">Recent Activity</h2>
             <div className="space-y-3">
               {recentActivity.length === 0 ? (
-                <p className="text-sm text-gray-500">No recent activity.</p>
+                <p className="text-xs text-slate-400">No recent activity.</p>
               ) : (
-                recentActivity.map((act) => (
-                  <div key={act.id} className="text-xs text-gray-600 dark:text-gray-400">
-                    <span className="font-semibold text-gray-900 dark:text-gray-200">{act.user?.name || 'System'}</span>{' '}
+                recentActivity.slice(0, 7).map((act) => (
+                  <div key={act.id} className="text-xs text-slate-600 dark:text-slate-400">
+                    <span className="font-semibold text-slate-900 dark:text-slate-200">{act.user?.name || 'System'}</span>{' '}
                     {act.description}
-                    <span className="block text-[11px] text-gray-400">{new Date(act.created_at).toLocaleString()}</span>
+                    <span className="block text-[10px] text-slate-400">{new Date(act.created_at).toLocaleString()}</span>
                   </div>
                 ))
               )}
@@ -217,6 +277,28 @@ export default function Dashboard({
           </div>
         </div>
       </main>
+
+      <TaskCreateModal
+        isOpen={createOpen}
+        onClose={() => setCreateOpen(false)}
+        projects={projects}
+        statuses={statuses}
+        workspaceMembers={workspaceMembers}
+        tags={tags}
+        onCreated={() => router.reload()}
+      />
+
+      <TaskDetailDrawer
+        taskId={selectedTaskId}
+        statuses={statuses}
+        workspaceMembers={workspaceMembers}
+        tags={tags}
+        currentUser={auth?.user}
+        onClose={() => setSelectedTaskId(null)}
+        onTaskUpdated={() => router.reload()}
+        onTaskCreated={() => router.reload()}
+        onTaskDeleted={() => router.reload()}
+      />
     </AuthenticatedLayout>
   );
 }

@@ -7,6 +7,8 @@ use App\Http\Resources\TaskResource;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskActivity;
+use App\Models\Workspace;
+use App\Models\WorkspaceMember;
 use App\Services\PermissionService;
 use App\Services\WorkspaceService;
 use App\Support\WorkspaceContext;
@@ -104,12 +106,56 @@ class Dashboard extends Controller
         $projects = Project::where('workspace_id', $workspaceId)
             ->whereIn('id', $accessibleIds)
             ->where('is_archived', false)
+            ->with('lists:id,project_id,name')
             ->withCount([
                 'tasks as tasks_count' => fn ($q) => $q->whereNull('parent_id'),
                 'tasks as completed_tasks_count' => fn ($q) => $q->whereNull('parent_id')->whereNotNull('completed_at'),
             ])
-            ->limit(6)
+            ->limit(8)
             ->get();
+
+        $workspaceMembers = WorkspaceMember::with('user:id,name,username,email,profile_picture')
+            ->where('workspace_id', $workspaceId)
+            ->get()
+            ->map(function ($member) use ($workspaceId, $accessibleIds) {
+                $u = $member->user;
+                if (! $u) {
+                    return null;
+                }
+
+                $openCount = Task::where('workspace_id', $workspaceId)
+                    ->whereIn('project_id', $accessibleIds)
+                    ->whereNull('parent_id')
+                    ->where('is_archived', false)
+                    ->whereNull('completed_at')
+                    ->whereHas('assignees', fn ($q) => $q->where('users.id', $u->id))
+                    ->count();
+
+                $overdueCount = Task::where('workspace_id', $workspaceId)
+                    ->whereIn('project_id', $accessibleIds)
+                    ->whereNull('parent_id')
+                    ->where('is_archived', false)
+                    ->whereNull('completed_at')
+                    ->whereDate('due_date', '<', today())
+                    ->whereHas('assignees', fn ($q) => $q->where('users.id', $u->id))
+                    ->count();
+
+                return [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'username' => $u->username,
+                    'email' => $u->email,
+                    'profile_picture' => $u->profile_picture,
+                    'role_name' => $member->role_name,
+                    'open_tasks' => $openCount,
+                    'overdue_tasks' => $overdueCount,
+                ];
+            })
+            ->filter()
+            ->values();
+
+        $workspace = Workspace::find($workspaceId);
+        $tags = $workspace ? $workspace->tags()->orderBy('name')->get() : collect();
 
         $recentActivity = TaskActivity::with(['user:id,name,username,profile_picture', 'task:id,title', 'project:id,name'])
             ->where('workspace_id', $workspaceId)
@@ -133,6 +179,8 @@ class Dashboard extends Controller
             'recentlyUpdated' => TaskResource::collection($recentlyUpdated)->resolve(),
             'myAssignedTasks' => TaskResource::collection($myAssignedTasks)->resolve(),
             'projects' => ProjectResource::collection($projects)->resolve(),
+            'workspaceMembers' => $workspaceMembers,
+            'tags' => $tags,
             'recentActivity' => $recentActivity,
         ];
     }

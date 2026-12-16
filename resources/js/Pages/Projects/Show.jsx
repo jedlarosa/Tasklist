@@ -3,11 +3,13 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import FlashMessage from '../../Components/FlashMessage';
+import Modal from '../../Components/UI/Modal';
+import { AvatarGroup } from '../../Components/UI/Avatar';
 import TaskListView from '../../Components/Tasks/TaskListView';
 import TaskKanbanView from '../../Components/Tasks/TaskKanbanView';
 import TaskCreateModal from '../../Components/Tasks/TaskCreateModal';
 import TaskDetailDrawer from '../../Components/Tasks/TaskDetailDrawer';
-import { IconKanban, IconList, IconPlus, IconSettings, IconUsers } from '../../Components/Icons';
+import { IconCalendar, IconKanban, IconList, IconPlus, IconSettings, IconUsers } from '../../Components/Icons';
 
 export default function Show({
   project,
@@ -26,6 +28,7 @@ export default function Show({
   useEffect(() => {
     setTasks(initialTasks);
   }, [initialTasks]);
+
   const [viewMode, setViewMode] = useState(initialView);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -40,15 +43,19 @@ export default function Show({
   const [filterPriority, setFilterPriority] = useState('');
   const [filterAssignee, setFilterAssignee] = useState('');
   const [filterList, setFilterList] = useState(activeListId ? String(activeListId) : '');
-  const [groupBy, setGroupBy] = useState('none');
+  const [groupBy, setGroupBy] = useState('status');
   const [sortBy, setSortBy] = useState('position');
+
+  useEffect(() => {
+    setFilterList(activeListId ? String(activeListId) : '');
+  }, [activeListId]);
 
   const listForm = useForm({ name: '', description: '' });
   const memberForm = useForm({ user_id: '', role: 'member' });
   const projectForm = useForm({
     name: project.name || '',
     description: project.description || '',
-    color: project.color || '#465fff',
+    color: project.color || '#5b4ee4',
     status: project.status || 'active',
     is_archived: Boolean(project.is_archived),
   });
@@ -105,128 +112,148 @@ export default function Show({
     setFilterAssignee(f.assignee || '');
     setFilterList(f.list || '');
     setSearch(f.search || '');
-    setGroupBy(view.group_by || 'none');
+    setGroupBy(view.group_by || 'status');
     setSortBy(view.sort?.sortBy || 'position');
   };
+
+  const defaultQuickListId = filterList ? Number(filterList) : project.lists?.[0]?.id || null;
 
   return (
     <AuthenticatedLayout>
       <Head title={project.name} />
-      <main className="mx-auto w-full max-w-screen-2xl space-y-5 p-4 md:p-6">
+      <main className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 md:p-6">
         <FlashMessage />
 
-        {/* Project Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-          <div className="flex items-center gap-3.5">
-            <div
-              className="flex h-11 w-11 items-center justify-center rounded-xl font-bold text-white"
-              style={{ backgroundColor: project.color || '#465fff' }}
-            >
-              {project.name.charAt(0).toUpperCase()}
-            </div>
-            <div>
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <Link href="/projects" className="hover:underline">Projects</Link>
-                <span>/</span>
-                <span>{project.name}</span>
+        {/* ClickUp Project Header */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-black text-white shadow-xs"
+                style={{ backgroundColor: project.color || '#5b4ee4' }}
+              >
+                {project.name.charAt(0).toUpperCase()}
               </div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">{project.name}</h1>
+              <div>
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                  <Link href="/projects" className="hover:text-slate-700 dark:hover:text-slate-200">Projects</Link>
+                  <span>/</span>
+                  <span className="text-slate-600 dark:text-slate-300">{project.name}</span>
+                  <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {project.progress}% complete
+                  </span>
+                </div>
+                <h1 className="text-lg font-bold text-slate-900 dark:text-white">{project.name}</h1>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="mr-1 hidden sm:block">
+                <AvatarGroup users={project.members} max={4} size="xs" />
+              </div>
+              {projectPermissions.can_manage_members && (
+                <button
+                  type="button"
+                  onClick={() => setMembersModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
+                >
+                  <IconUsers className="h-3.5 w-3.5" /> Share ({project.members?.length || 0})
+                </button>
+              )}
+              {projectPermissions.can_edit_project && (
+                <button
+                  type="button"
+                  onClick={() => setEditProjectOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
+                >
+                  <IconSettings className="h-3.5 w-3.5" /> Settings
+                </button>
+              )}
+              {projectPermissions.can_create_lists && (
+                <button
+                  type="button"
+                  onClick={() => setListModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
+                >
+                  <IconPlus className="h-3.5 w-3.5" /> List
+                </button>
+              )}
+              {projectPermissions.can_create_tasks && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateDefaultStatus(null);
+                    setCreateOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#5b4ee4] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#4c3fd3]"
+                >
+                  <IconPlus className="h-3.5 w-3.5" /> Task
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {projectPermissions.can_edit_project && (
-              <button
-                type="button"
-                onClick={() => setEditProjectOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-              >
-                <IconSettings className="h-4 w-4" /> Project Settings
-              </button>
-            )}
-            {projectPermissions.can_manage_members && (
-              <button
-                type="button"
-                onClick={() => setMembersModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-              >
-                <IconUsers className="h-4 w-4" /> Members ({project.members?.length || 0})
-              </button>
-            )}
-            {projectPermissions.can_create_lists && (
-              <button
-                type="button"
-                onClick={() => setListModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-              >
-                <IconPlus className="h-3.5 w-3.5" /> New List
-              </button>
-            )}
-            {projectPermissions.can_create_tasks && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateDefaultStatus(null);
-                  setCreateOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-600"
-              >
-                <IconPlus className="h-4 w-4" /> New Task
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Independent Project Lists Bar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setFilterList('')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-              !filterList
-                ? 'bg-brand-500 text-white'
-                : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300'
-            }`}
-          >
-            All Lists ({tasks.length})
-          </button>
-          {(project.lists || []).map((list) => (
+          {/* ClickUp Lists Bar */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800/80">
             <button
-              key={list.id}
               type="button"
-              onClick={() => setFilterList(String(list.id))}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                filterList === String(list.id)
-                  ? 'bg-brand-500 text-white'
-                  : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300'
+              onClick={() => setFilterList('')}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                !filterList
+                  ? 'bg-[#5b4ee4] text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]'
               }`}
             >
-              {list.name} ({list.tasks_count})
+              Everything ({tasks.length})
             </button>
-          ))}
+            {(project.lists || []).map((list) => (
+              <button
+                key={list.id}
+                type="button"
+                onClick={() => setFilterList(String(list.id))}
+                className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                  filterList === String(list.id)
+                    ? 'bg-[#5b4ee4] text-white'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]'
+                }`}
+              >
+                {list.name} <span className="ml-1 opacity-70">{list.tasks_count}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Toolbar: View Switcher + Search + Filters + Saved Views */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-3.5 dark:border-gray-800 dark:bg-white/[0.03]">
-          <div className="flex items-center gap-1.5 rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
+        {/* ClickUp View Switcher & Filter Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === 'list' ? 'bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white' : 'text-gray-500'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'list'
+                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
               }`}
             >
-              <IconList className="h-4 w-4" /> List
+              <IconList className="h-3.5 w-3.5" /> List
             </button>
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                viewMode === 'kanban' ? 'bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white' : 'text-gray-500'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'kanban'
+                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                  : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
               }`}
             >
-              <IconKanban className="h-4 w-4" /> Kanban
+              <IconKanban className="h-3.5 w-3.5" /> Board
             </button>
+            <Link
+              href="/calendar"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 dark:hover:bg-white/[0.04]"
+            >
+              <IconCalendar className="h-3.5 w-3.5" /> Calendar
+            </Link>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -234,13 +261,13 @@ export default function Show({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter tasks..."
-              className="h-9 w-44 rounded-lg border border-gray-200 bg-transparent px-3 text-xs dark:border-gray-700 dark:text-white"
+              placeholder="Search in project..."
+              className="h-8 w-40 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs focus:border-indigo-400 focus:bg-white focus:outline-hidden dark:border-slate-700 dark:bg-white/[0.03] dark:text-white"
             />
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               <option value="">All Statuses</option>
               {statuses.map((s) => (
@@ -250,9 +277,9 @@ export default function Show({
             <select
               value={filterPriority}
               onChange={(e) => setFilterPriority(e.target.value)}
-              className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
-              <option value="">All Priorities</option>
+              <option value="">Priority</option>
               <option value="urgent">Urgent</option>
               <option value="high">High</option>
               <option value="normal">Normal</option>
@@ -261,9 +288,9 @@ export default function Show({
             <select
               value={filterAssignee}
               onChange={(e) => setFilterAssignee(e.target.value)}
-              className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
-              <option value="">All Assignees</option>
+              <option value="">Assignee</option>
               {workspaceMembers.map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
@@ -274,16 +301,16 @@ export default function Show({
                 <select
                   value={groupBy}
                   onChange={(e) => setGroupBy(e.target.value)}
-                  className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
-                  <option value="none">Group: None</option>
                   <option value="status">Group: Status</option>
                   <option value="priority">Group: Priority</option>
+                  <option value="none">Group: None</option>
                 </select>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
                   <option value="position">Sort: Manual</option>
                   <option value="due_date">Sort: Due Date</option>
@@ -300,7 +327,7 @@ export default function Show({
                   if (v) applySavedView(v);
                 }}
                 defaultValue=""
-                className="h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
                 <option value="">Saved Views...</option>
                 {savedViews.map((sv) => (
@@ -312,14 +339,14 @@ export default function Show({
             <button
               type="button"
               onClick={saveCurrentView}
-              className="h-9 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
             >
               Save View
             </button>
           </div>
         </div>
 
-        {/* Main Content: List View or Kanban View */}
+        {/* Main Content: List or Kanban Board */}
         {viewMode === 'list' ? (
           <TaskListView
             tasks={filteredTasks}
@@ -327,10 +354,19 @@ export default function Show({
             workspaceMembers={workspaceMembers}
             groupBy={groupBy}
             sortBy={sortBy}
+            quickCreateListId={projectPermissions.can_create_tasks ? defaultQuickListId : null}
             onSelectTask={(id) => setSelectedTaskId(id)}
             onTaskUpdated={handleTaskUpdated}
+            onTaskCreated={handleTaskCreated}
             onTasksBulkUpdated={refreshFromServer}
-            onOpenCreate={projectPermissions.can_create_tasks ? () => setCreateOpen(true) : null}
+            onOpenCreate={
+              projectPermissions.can_create_tasks
+                ? (statusId) => {
+                    setCreateDefaultStatus(statusId || null);
+                    setCreateOpen(true);
+                  }
+                : null
+            }
           />
         ) : (
           <TaskKanbanView
@@ -355,10 +391,11 @@ export default function Show({
         onClose={() => setCreateOpen(false)}
         projects={[project]}
         defaultProjectId={project.id}
-        defaultListId={filterList ? Number(filterList) : project.lists?.[0]?.id}
+        defaultListId={defaultQuickListId}
         defaultStatusId={createDefaultStatus}
         statuses={statuses}
         workspaceMembers={workspaceMembers}
+        tags={tags}
         onCreated={handleTaskCreated}
       />
 
@@ -374,195 +411,177 @@ export default function Show({
         onTaskDeleted={handleTaskDeleted}
       />
 
-      {/* Project Settings Modal */}
-      {editProjectOpen && (
-        <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-[#111827]">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Project Settings</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                projectForm.put(`/projects/${project.id}`, { onSuccess: () => setEditProjectOpen(false) });
-              }}
-              className="mt-4 space-y-3"
+      {/* New List Modal */}
+      <Modal isOpen={listModalOpen} onClose={() => setListModalOpen(false)} title="Create List">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            listForm.post(`/projects/${project.id}/lists`, {
+              onSuccess: () => {
+                listForm.reset();
+                setListModalOpen(false);
+              },
+            });
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">List Name *</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={listForm.data.name}
+              onChange={(e) => listForm.setData('name', e.target.value)}
+              placeholder="e.g. Sprint 2, Bug Triage"
+              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setListModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold dark:border-slate-700 dark:text-slate-300"
             >
+              Cancel
+            </button>
+            <button type="submit" className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white">
+              Create List
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Project Members Modal */}
+      <Modal
+        isOpen={membersModalOpen}
+        onClose={() => setMembersModalOpen(false)}
+        title="Project Members & Access"
+        subtitle="Manage per-project roles for workspace members."
+      >
+        <div className="max-h-56 space-y-2 overflow-y-auto">
+          {(project.members || []).map((m) => (
+            <div key={m.id} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Name</label>
-                <input
-                  type="text"
-                  required
-                  value={projectForm.data.name}
-                  onChange={(e) => projectForm.setData('name', e.target.value)}
-                  className="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:text-white"
-                />
+                <p className="font-semibold text-slate-900 dark:text-white">{m.name}</p>
+                <p className="text-[11px] text-slate-400">{m.email}</p>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Status</label>
-                <select
-                  value={projectForm.data.status}
-                  onChange={(e) => projectForm.setData('status', e.target.value)}
-                  className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-white"
-                >
-                  <option value="active">Active</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="completed">Completed</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => router.post(`/projects/${project.id}/template`, { name: `${project.name} Template` })}
-                  className="text-xs font-medium text-brand-500 hover:underline"
-                >
-                  Save as Template
-                </button>
-                {projectPermissions.can_delete_project && (
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize dark:bg-slate-800 dark:text-slate-300">
+                  {m.role}
+                </span>
+                {m.id !== project.owner_id && (
                   <button
                     type="button"
-                    onClick={() => confirm('Delete this project?') && router.delete(`/projects/${project.id}`)}
-                    className="text-xs font-medium text-red-500 hover:underline"
+                    onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
+                    className="text-[11px] font-semibold text-rose-500 hover:underline"
                   >
-                    Delete Project
+                    Remove
                   </button>
                 )}
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditProjectOpen(false)}
-                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700 dark:text-gray-300"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">
-                  Save
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* New List Modal */}
-      {listModalOpen && (
-        <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-800 dark:bg-gray-900">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Create List</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                listForm.post(`/projects/${project.id}/lists`, {
-                  onSuccess: () => {
-                    listForm.reset();
-                    setListModalOpen(false);
-                  },
-                });
-              }}
-              className="mt-4 space-y-4"
-            >
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">List Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={listForm.data.name}
-                  onChange={(e) => listForm.setData('name', e.target.value)}
-                  className="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:text-white"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setListModalOpen(false)}
-                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700 dark:text-gray-300"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">
-                  Create List
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Project Members Modal */}
-      {membersModalOpen && (
-        <div className="fixed inset-0 z-999999 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-800 dark:bg-gray-900">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Project Members & Access</h3>
-            <div className="mt-4 max-h-56 space-y-2 overflow-y-auto">
-              {(project.members || []).map((m) => (
-                <div key={m.id} className="flex items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800">
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{m.name}</p>
-                    <p className="text-xs text-gray-400">{m.email}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium capitalize dark:bg-gray-800 dark:text-gray-300">
-                      {m.role}
-                    </span>
-                    {m.id !== project.owner_id && (
-                      <button
-                        type="button"
-                        onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
-                        className="text-xs text-red-500 hover:underline"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
             </div>
+          ))}
+        </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                memberForm.post(`/projects/${project.id}/members`, { onSuccess: () => memberForm.reset() });
-              }}
-              className="mt-4 flex gap-2 border-t border-gray-200 pt-4 dark:border-gray-800"
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            memberForm.post(`/projects/${project.id}/members`, { onSuccess: () => memberForm.reset() });
+          }}
+          className="mt-4 flex gap-2 border-t border-slate-100 pt-4 dark:border-slate-800"
+        >
+          <select
+            required
+            value={memberForm.data.user_id}
+            onChange={(e) => memberForm.setData('user_id', e.target.value)}
+            className="h-9 flex-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          >
+            <option value="">Select workspace member...</option>
+            {workspaceMembers.map((wm) => (
+              <option key={wm.id} value={wm.id}>{wm.name}</option>
+            ))}
+          </select>
+          <select
+            value={memberForm.data.role}
+            onChange={(e) => memberForm.setData('role', e.target.value)}
+            className="h-9 rounded-xl border border-slate-300 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          >
+            <option value="admin">Admin</option>
+            <option value="manager">Manager</option>
+            <option value="member">Member</option>
+            <option value="viewer">Viewer</option>
+          </select>
+          <button type="submit" className="rounded-xl bg-[#5b4ee4] px-3 text-xs font-semibold text-white">
+            Add
+          </button>
+        </form>
+      </Modal>
+
+      {/* Project Settings Modal */}
+      <Modal isOpen={editProjectOpen} onClose={() => setEditProjectOpen(false)} title="Project Settings">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            projectForm.put(`/projects/${project.id}`, { onSuccess: () => setEditProjectOpen(false) });
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Name</label>
+            <input
+              type="text"
+              required
+              value={projectForm.data.name}
+              onChange={(e) => projectForm.setData('name', e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Status</label>
+            <select
+              value={projectForm.data.status}
+              onChange={(e) => projectForm.setData('status', e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
-              <select
-                required
-                value={memberForm.data.user_id}
-                onChange={(e) => memberForm.setData('user_id', e.target.value)}
-                className="h-9 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
-              >
-                <option value="">Select workspace member...</option>
-                {workspaceMembers.map((wm) => (
-                  <option key={wm.id} value={wm.id}>{wm.name}</option>
-                ))}
-              </select>
-              <select
-                value={memberForm.data.role}
-                onChange={(e) => memberForm.setData('role', e.target.value)}
-                className="h-9 rounded-lg border border-gray-300 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
-              >
-                <option value="admin">Admin</option>
-                <option value="manager">Manager</option>
-                <option value="member">Member</option>
-                <option value="viewer">Viewer</option>
-              </select>
-              <button type="submit" className="rounded-lg bg-brand-500 px-3 text-xs font-medium text-white">
-                Add
-              </button>
-            </form>
-
-            <div className="mt-4 flex justify-end">
+              <option value="active">Active</option>
+              <option value="on_hold">On Hold</option>
+              <option value="completed">Completed</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between pt-2">
+            <button
+              type="button"
+              onClick={() => router.post(`/projects/${project.id}/template`, { name: `${project.name} Template` })}
+              className="text-xs font-semibold text-[#5b4ee4] hover:underline"
+            >
+              Save as Template
+            </button>
+            {projectPermissions.can_delete_project && (
               <button
                 type="button"
-                onClick={() => setMembersModalOpen(false)}
-                className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm dark:border-gray-700 dark:text-gray-300"
+                onClick={() => confirm('Delete this project?') && router.delete(`/projects/${project.id}`)}
+                className="text-xs font-semibold text-rose-500 hover:underline"
               >
-                Close
+                Delete Project
               </button>
-            </div>
+            )}
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditProjectOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white">
+              Save
+            </button>
+          </div>
+        </form>
+      </Modal>
     </AuthenticatedLayout>
   );
 }

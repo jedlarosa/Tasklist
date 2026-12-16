@@ -214,7 +214,11 @@ test('task CRUD, subtasks, assignments, comments, attachments, kanban reorder, a
         ->assertJsonCount(1, 'data');
 
     // Dashboard & Calendar Inertia pages render
-    $this->actingAs($owner)->get('/dashboard')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Dashboard'));
+    $this->actingAs($owner)->get('/dashboard')->assertOk()->assertInertia(fn (Assert $p) => $p
+        ->component('Dashboard')
+        ->has('sidebar.projects')
+        ->has('workspaceMembers')
+    );
     $this->actingAs($owner)->get('/tasks')->assertOk()->assertInertia(fn (Assert $p) => $p
         ->component('Tasks/Index')
         ->has('tasks.0.assignees')

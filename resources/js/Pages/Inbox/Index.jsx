@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import FlashMessage from '../../Components/FlashMessage';
+import { IconCheckCircle, IconInbox } from '../../Components/Icons';
 
 export default function Index({ notifications }) {
   const items = notifications?.data || [];
@@ -11,40 +12,47 @@ export default function Index({ notifications }) {
       <main className="mx-auto w-full max-w-4xl space-y-5 p-4 md:p-6">
         <FlashMessage />
 
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Inbox</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Task assignments, mentions, and updates.</p>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-6 py-4 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300">
+              <IconInbox className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-white">Inbox</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Task assignments, @mentions, and activity alerts.</p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => router.post('/inbox/read-all')}
-            className="rounded-lg border border-gray-300 px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
           >
-            Mark all as read
+            <IconCheckCircle className="h-3.5 w-3.5 text-emerald-500" /> Mark all as read
           </button>
         </div>
 
-        <div className="divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white dark:divide-gray-800 dark:border-gray-800 dark:bg-white/[0.03]">
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-[#111625]">
           {items.length === 0 ? (
-            <p className="p-10 text-center text-sm text-gray-500">No notifications yet.</p>
+            <div className="p-12 text-center">
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Your inbox is clear.</p>
+            </div>
           ) : (
             items.map((n) => (
               <div
                 key={n.id}
-                className={`flex items-center justify-between gap-4 p-4 ${
-                  n.read_at ? '' : 'bg-brand-50/50 dark:bg-brand-500/10'
+                className={`flex items-center justify-between gap-4 px-5 py-4 transition ${
+                  n.read_at ? '' : 'bg-indigo-50/50 dark:bg-indigo-500/10'
                 }`}
               >
                 <div className="min-w-0">
-                  <p className={`text-sm ${n.read_at ? 'text-gray-600 dark:text-gray-400' : 'font-semibold text-gray-900 dark:text-white'}`}>
+                  <p className={`text-sm ${n.read_at ? 'text-slate-600 dark:text-slate-400' : 'font-semibold text-slate-900 dark:text-white'}`}>
                     {n.data?.message}
                   </p>
-                  <div className="mt-1 flex items-center gap-3 text-xs text-gray-400">
+                  <div className="mt-1 flex items-center gap-3 text-xs text-slate-400">
                     <span>{new Date(n.created_at).toLocaleString()}</span>
                     {n.data?.project_id && (
-                      <Link href={`/projects/${n.data.project_id}`} className="text-brand-500 hover:underline">
-                        Open Project
+                      <Link href={`/projects/${n.data.project_id}`} className="font-semibold text-[#5b4ee4] hover:underline dark:text-indigo-400">
+                        Open Project →
                       </Link>
                     )}
                   </div>
@@ -53,7 +61,7 @@ export default function Index({ notifications }) {
                   <button
                     type="button"
                     onClick={() => router.post(`/inbox/${n.id}/read`)}
-                    className="shrink-0 rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-600"
+                    className="shrink-0 rounded-lg bg-[#5b4ee4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4c3fd3]"
                   >
                     Mark read
                   </button>

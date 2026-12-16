@@ -45,10 +45,17 @@ class ProjectController extends Controller
             ->get();
 
         $templates = ProjectTemplate::where('workspace_id', $workspace->id)->get();
+        $workspaceMembers = WorkspaceMember::with('user:id,name,username,email,profile_picture')
+            ->where('workspace_id', $workspace->id)
+            ->get()
+            ->pluck('user')
+            ->filter()
+            ->values();
 
         return Inertia::render('Projects/Index', [
             'projects' => ProjectResource::collection($projects)->resolve(),
             'templates' => $templates,
+            'workspaceMembers' => $workspaceMembers,
             'showArchived' => $request->boolean('archived'),
         ]);
     }

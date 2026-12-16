@@ -9,6 +9,7 @@ use App\Models\SavedView;
 use App\Models\Task;
 use App\Models\WorkspaceMember;
 use App\Services\PermissionService;
+use App\Services\WorkspaceService;
 use App\Support\WorkspaceContext;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,11 +27,12 @@ class TaskController extends Controller
         return $this->renderTaskList($request, $permissionService, true);
     }
 
-    public function calendar(Request $request, PermissionService $permissionService): Response
+    public function calendar(Request $request, PermissionService $permissionService, WorkspaceService $workspaceService): Response
     {
         $user = $request->user();
-        $workspace = WorkspaceContext::resolve($user);
-        abort_if(! $workspace, 404);
+        $workspace = WorkspaceContext::resolve($user) ?? $workspaceService->createWorkspace($user, [
+            'name' => "{$user->name}'s Workspace",
+        ]);
 
         $accessibleIds = $permissionService->accessibleProjectIds($user, $workspace->id);
 
@@ -53,17 +55,27 @@ class TaskController extends Controller
             ->where('is_archived', false)
             ->get();
 
+        $workspaceMembers = WorkspaceMember::with('user:id,name,username,email,profile_picture')
+            ->where('workspace_id', $workspace->id)
+            ->get()
+            ->pluck('user')
+            ->filter()
+            ->values();
+
         return Inertia::render('Calendar/Index', [
             'tasks' => TaskResource::collection($tasks)->resolve(),
             'projects' => ProjectResource::collection($projects)->resolve(),
+            'workspaceMembers' => $workspaceMembers,
+            'tags' => $workspace->tags()->orderBy('name')->get(),
         ]);
     }
 
     private function renderTaskList(Request $request, PermissionService $permissionService, bool $onlyMine): Response
     {
         $user = $request->user();
-        $workspace = WorkspaceContext::resolve($user);
-        abort_if(! $workspace, 404);
+        $workspace = WorkspaceContext::resolve($user) ?? app(WorkspaceService::class)->createWorkspace($user, [
+            'name' => "{$user->name}'s Workspace",
+        ]);
 
         $accessibleIds = $permissionService->accessibleProjectIds($user, $workspace->id);
 
@@ -116,6 +128,7 @@ class TaskController extends Controller
             'tags' => $workspace->tags()->orderBy('name')->get(),
             'savedViews' => $savedViews,
             'initialView' => $request->query('view', 'list'),
+            'initialSearch' => (string) $request->query('search', ''),
         ]);
     }
 }
