@@ -67,6 +67,9 @@ class TaskController extends Controller
         if ($assigneeId = $request->integer('assignee_id')) {
             $query->whereHas('assignees', fn ($q) => $q->where('users.id', $assigneeId));
         }
+        if ($request->boolean('mine')) {
+            $query->whereHas('assignees', fn ($q) => $q->where('users.id', $user->id));
+        }
         if ($request->boolean('unassigned')) {
             $query->doesntHave('assignees');
         }

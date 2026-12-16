@@ -51,6 +51,15 @@ class WorkspaceController extends Controller
         return response()->json(['data' => $workspace]);
     }
 
+    public function switchWorkspace(Request $request, Workspace $workspace): JsonResponse
+    {
+        Gate::authorize('view', $workspace);
+        $request->user()->update(['current_workspace_id' => $workspace->id]);
+        $workspace->load('statuses');
+
+        return response()->json(['data' => $workspace]);
+    }
+
     public function update(Request $request, Workspace $workspace): JsonResponse
     {
         Gate::authorize('update', $workspace);

@@ -262,3 +262,38 @@ test('workspace invitation sends email and routes new teammates to register', fu
         ->assertSessionHas('success');
     $this->assertDatabaseMissing('workspace_invitations', ['id' => $invitation->id]);
 });
+
+test('sanctum mobile api supports login, workspace switching, and mine filter', function () {
+    $wsService = app(WorkspaceService::class);
+    $user = User::factory()->create([
+        'email' => 'mobile@cyberwrath.tech',
+        'password' => 'password123',
+    ]);
+    $ws1 = $wsService->createWorkspace($user, ['name' => 'WS One']);
+    $ws2 = $wsService->createWorkspace($user, ['name' => 'WS Two']);
+
+    $loginRes = $this->postJson('/api/auth/login', [
+        'username' => 'mobile@cyberwrath.tech',
+        'password' => 'password123',
+    ])->assertOk()
+        ->assertJsonPath('current_workspace.id', $ws1->id)
+        ->assertJsonCount(2, 'workspaces');
+
+    $token = $loginRes->json('token');
+    expect($token)->not->toBeEmpty();
+
+    // Switch workspace with Bearer token
+    $this->withToken($token)
+        ->postJson("/api/workspaces/{$ws2->id}/switch")
+        ->assertOk()
+        ->assertJsonPath('data.id', $ws2->id);
+
+    $this->withToken($token)
+        ->getJson('/api/auth/me')
+        ->assertOk()
+        ->assertJsonPath('current_workspace.id', $ws2->id);
+
+    $this->withToken($token)
+        ->getJson('/api/tasks?mine=1')
+        ->assertOk();
+});

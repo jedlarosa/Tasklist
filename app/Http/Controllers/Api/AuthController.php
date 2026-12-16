@@ -46,13 +46,10 @@ class AuthController extends Controller
 
         $token = $user->createToken('api')->plainTextToken;
 
-        return response()->json([
-            'user' => new UserSummaryResource($user),
-            'token' => $token,
-        ], 201);
+        return response()->json($this->sessionPayload($user, $token), 201);
     }
 
-    public function login(Request $request): JsonResponse
+    public function login(Request $request, WorkspaceService $workspaceService): JsonResponse
     {
         $validated = $request->validate([
             'username' => ['required', 'string'],
@@ -67,14 +64,15 @@ class AuthController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        event(new Registered($user));
+        if (! WorkspaceContext::resolve($user)) {
+            $workspaceService->createWorkspace($user, [
+                'name' => "{$user->name}'s Workspace",
+            ]);
+        }
 
         $token = $user->createToken('api')->plainTextToken;
 
-        return response()->json([
-            'user' => new UserSummaryResource($user),
-            'token' => $token,
-        ]);
+        return response()->json($this->sessionPayload($user, $token));
     }
 
     public function logout(Request $request): JsonResponse
@@ -86,17 +84,40 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user();
-        $workspace = WorkspaceContext::resolve($user);
+        return response()->json($this->sessionPayload($request->user()));
+    }
 
-        return response()->json([
+    private function sessionPayload(User $user, ?string $token = null): array
+    {
+        $workspace = WorkspaceContext::resolve($user);
+        $workspace?->load('statuses');
+
+        $workspaces = $user->workspaces()
+            ->select('workspaces.id', 'workspaces.name', 'workspaces.slug')
+            ->get()
+            ->map(fn ($ws) => [
+                'id' => $ws->id,
+                'name' => $ws->name,
+                'slug' => $ws->slug,
+                'role_name' => $ws->pivot->role_name,
+            ]);
+
+        $payload = [
             'user' => new UserSummaryResource($user),
             'current_workspace' => $workspace ? [
                 'id' => $workspace->id,
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
+                'statuses' => $workspace->statuses,
             ] : null,
+            'workspaces' => $workspaces,
             'permissions' => $workspace ? WorkspaceContext::permissionsFor($user, $workspace) : [],
-        ]);
+        ];
+
+        if ($token !== null) {
+            $payload['token'] = $token;
+        }
+
+        return $payload;
     }
 }

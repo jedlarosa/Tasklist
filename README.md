@@ -52,3 +52,17 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
 ```bash
 php artisan test --compact
 ```
+
+## Mobile & Desktop Companion (`mobile/`)
+
+The `mobile/` directory contains the **Next.js 16 + Electron 45 + Capacitor 8** client connected to `/api/*` via **Laravel Sanctum** bearer tokens:
+
+```bash
+cd mobile
+npm install
+npm run dev              # Web client on http://localhost:3000
+npm run electron:dev     # Desktop Electron window
+npm run build            # Static export to mobile/out/
+npm run mobile:sync      # Sync static export to Capacitor Android/iOS
+```
+
