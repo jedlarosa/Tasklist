@@ -5,10 +5,12 @@ use App\Models\ProjectMember;
 use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
+use App\Models\WorkspaceInvitation;
 use App\Services\WorkspaceService;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
@@ -231,4 +233,32 @@ test('task CRUD, subtasks, assignments, comments, attachments, kanban reorder, a
     $this->actingAs($owner)->get('/inbox')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Inbox/Index'));
     $this->actingAs($owner)->get('/settings/workspace')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Settings/Workspace'));
     $this->actingAs($owner)->get('/profile')->assertOk()->assertInertia(fn (Assert $p) => $p->component('Profile/Edit'));
+});
+
+test('workspace invitation sends email and routes new teammates to register', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create();
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Invite WS']);
+
+    Mail::shouldReceive('raw')->twice();
+
+    $this->actingAs($owner)->post("/workspaces/{$ws->id}/invite", [
+        'email' => 'newbie@cyberwrath.tech',
+        'role_name' => 'Member',
+    ])->assertSessionHas('success');
+
+    $invitation = WorkspaceInvitation::where('email', 'newbie@cyberwrath.tech')->firstOrFail();
+
+    $this->post("/workspaces/{$ws->id}/invitations/{$invitation->id}/resend")
+        ->assertSessionHas('success');
+
+    // Guest clicking invite link goes straight to registration with token
+    $this->post('/logout');
+    $this->get("/invitations/{$invitation->token}/accept")
+        ->assertRedirect("/register?invitation={$invitation->token}");
+
+    // Resend works while authenticated and cancel deletes the invitation
+    $this->actingAs($owner)->delete("/workspaces/{$ws->id}/invitations/{$invitation->id}")
+        ->assertSessionHas('success');
+    $this->assertDatabaseMissing('workspace_invitations', ['id' => $invitation->id]);
 });

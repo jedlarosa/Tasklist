@@ -27,6 +27,8 @@ Route::middleware('guest')->group(function () {
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
 });
 
+Route::get('/invitations/{token}/accept', [WorkspaceController::class, 'acceptInvitation'])->name('invitations.accept');
+
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [Dashboard::class, 'index'])->name('dashboard');
     Route::get('/my-tasks', [TaskController::class, 'myTasks'])->name('tasks.my');
@@ -58,7 +60,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/workspaces/{workspace}', [WorkspaceController::class, 'destroy'])->name('workspaces.destroy');
     Route::post('/workspaces/{workspace}/transfer', [WorkspaceController::class, 'transferOwnership'])->name('workspaces.transfer');
     Route::post('/workspaces/{workspace}/invite', [WorkspaceController::class, 'invite'])->name('workspaces.invite');
-    Route::get('/invitations/{token}/accept', [WorkspaceController::class, 'acceptInvitation'])->name('invitations.accept');
+    Route::post('/workspaces/{workspace}/invitations/{invitation}/resend', [WorkspaceController::class, 'resendInvitation'])->name('workspaces.invitations.resend');
+    Route::delete('/workspaces/{workspace}/invitations/{invitation}', [WorkspaceController::class, 'cancelInvitation'])->name('workspaces.invitations.destroy');
     Route::put('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'updateMemberRole'])->name('workspaces.members.update');
     Route::delete('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'removeMember'])->name('workspaces.members.destroy');
     Route::post('/workspaces/{workspace}/roles', [WorkspaceController::class, 'storeRole'])->name('workspaces.roles.store');

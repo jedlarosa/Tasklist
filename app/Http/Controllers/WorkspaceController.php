@@ -14,6 +14,7 @@ use App\Support\WorkspaceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -190,19 +191,71 @@ class WorkspaceController extends Controller
         ]);
 
         $acceptUrl = route('invitations.accept', $invitation->token);
+        $registerUrl = route('register', ['invitation' => $invitation->token]);
+
         try {
-            Mail::raw(
-                "You have been invited by {$request->user()->name} to join {$workspace->name} as {$invitation->role_name}.\n\nAccept your invitation: {$acceptUrl}",
-                function ($message) use ($invitation, $workspace) {
-                    $message->to($invitation->email)
-                        ->subject("Invitation to join {$workspace->name} on CyberWrath Projects");
-                }
-            );
-        } catch (\Throwable) {
-            // Keep invitation link available in Workspace Settings even if SMTP rejects a recipient.
+            $this->sendInvitationEmail($invitation, $workspace, $request->user()->name, $acceptUrl, $registerUrl);
+        } catch (\Throwable $e) {
+            Log::error('Workspace invitation email failed', [
+                'email' => $invitation->email,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->with('error', "Invitation created, but email failed to send: {$e->getMessage()}");
         }
 
         return back()->with('success', "Invitation sent to {$invitation->email}.");
+    }
+
+    public function resendInvitation(Request $request, Workspace $workspace, WorkspaceInvitation $invitation): RedirectResponse
+    {
+        Gate::authorize('manageMembers', $workspace);
+        abort_if($invitation->workspace_id !== $workspace->id, 404);
+
+        $invitation->update(['expires_at' => now()->addDays(7)]);
+        $acceptUrl = route('invitations.accept', $invitation->token);
+        $registerUrl = route('register', ['invitation' => $invitation->token]);
+
+        try {
+            $this->sendInvitationEmail($invitation, $workspace, $request->user()->name, $acceptUrl, $registerUrl);
+        } catch (\Throwable $e) {
+            Log::error('Workspace invitation resend failed', [
+                'email' => $invitation->email,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->with('error', "Failed to resend invitation email: {$e->getMessage()}");
+        }
+
+        return back()->with('success', "Invitation re-sent to {$invitation->email}.");
+    }
+
+    public function cancelInvitation(Workspace $workspace, WorkspaceInvitation $invitation): RedirectResponse
+    {
+        Gate::authorize('manageMembers', $workspace);
+        abort_if($invitation->workspace_id !== $workspace->id, 404);
+        $invitation->delete();
+
+        return back()->with('success', 'Invitation cancelled.');
+    }
+
+    private function sendInvitationEmail(
+        WorkspaceInvitation $invitation,
+        Workspace $workspace,
+        string $inviterName,
+        string $acceptUrl,
+        string $registerUrl
+    ): void {
+        $body = "Hi,\n\n"
+            ."{$inviterName} has invited you to join the \"{$workspace->name}\" workspace on CyberWrath Projects as {$invitation->role_name}.\n\n"
+            ."If you already have an account, accept here:\n{$acceptUrl}\n\n"
+            ."If you are new, create your account here:\n{$registerUrl}\n\n"
+            ."This invitation expires on {$invitation->expires_at->toFormattedDateString()}.\n";
+
+        Mail::raw($body, function ($message) use ($invitation, $workspace) {
+            $message->to($invitation->email)
+                ->subject("Invitation to join {$workspace->name} on CyberWrath Projects");
+        });
     }
 
     public function acceptInvitation(Request $request, string $token, WorkspaceService $workspaceService): RedirectResponse
@@ -214,6 +267,13 @@ class WorkspaceController extends Controller
             ->firstOrFail();
 
         $user = $request->user();
+        if (! $user) {
+            $hasAccount = User::where('email', $invitation->email)->exists();
+
+            return $hasAccount
+                ? redirect()->guest(route('login'))
+                : redirect()->route('register', ['invitation' => $invitation->token]);
+        }
         if (strtolower($user->email) !== strtolower($invitation->email)) {
             abort(403, 'This invitation was issued for a different email address.');
         }

@@ -195,6 +195,9 @@ export default function Workspace({
                     placeholder="teammate@cyberwrath.tech"
                     className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
                   />
+                  {inviteForm.errors.email && (
+                    <p className="mt-1 text-xs text-rose-500">{inviteForm.errors.email}</p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">Role</label>
@@ -208,8 +211,12 @@ export default function Workspace({
                     ))}
                   </select>
                 </div>
-                <button type="submit" className="h-10 rounded-xl bg-[#5b4ee4] px-4 text-xs font-semibold text-white hover:bg-[#4c3fd3]">
-                  Send Invite
+                <button
+                  type="submit"
+                  disabled={inviteForm.processing}
+                  className="h-10 rounded-xl bg-[#5b4ee4] px-4 text-xs font-semibold text-white hover:bg-[#4c3fd3] disabled:opacity-60"
+                >
+                  {inviteForm.processing ? 'Sending...' : 'Send Invite'}
                 </button>
               </form>
             )}
@@ -273,14 +280,34 @@ export default function Workspace({
                           {inv.role_name}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => copyInviteLink(inv)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                      >
-                        <IconCopy className="h-3 w-3" />
-                        {copiedId === inv.id ? 'Copied!' : 'Copy Invite Link'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => copyInviteLink(inv)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          <IconCopy className="h-3 w-3" />
+                          {copiedId === inv.id ? 'Copied!' : 'Copy Invite Link'}
+                        </button>
+                        {canManageMembers && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => router.post(`/workspaces/${workspaceDetails.id}/invitations/${inv.id}/resend`)}
+                              className="rounded-lg border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-[#5b4ee4] hover:bg-indigo-50 dark:border-indigo-500/30 dark:text-indigo-300"
+                            >
+                              Resend
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => router.delete(`/workspaces/${workspaceDetails.id}/invitations/${inv.id}`)}
+                              className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 dark:border-rose-500/30"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
