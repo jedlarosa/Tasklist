@@ -93,12 +93,13 @@ class AuthController extends Controller
         $workspace?->load('statuses');
 
         $workspaces = $user->workspaces()
-            ->select('workspaces.id', 'workspaces.name', 'workspaces.slug')
+            ->select('workspaces.id', 'workspaces.name', 'workspaces.slug', 'workspaces.status')
             ->get()
             ->map(fn ($ws) => [
                 'id' => $ws->id,
                 'name' => $ws->name,
                 'slug' => $ws->slug,
+                'status' => $ws->status ?? 'active',
                 'role_name' => $ws->pivot->role_name,
             ]);
 
@@ -108,6 +109,7 @@ class AuthController extends Controller
                 'id' => $workspace->id,
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
+                'status' => $workspace->status ?? 'active',
                 'statuses' => $workspace->statuses,
             ] : null,
             'workspaces' => $workspaces,

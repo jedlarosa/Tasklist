@@ -5,11 +5,11 @@ use App\Http\Controllers\Auth\Login;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\ProfileController;
 use App\Http\Controllers\Auth\RegisterController;
-use App\Http\Controllers\CRUD;
 use App\Http\Controllers\Dashboard;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\TaskController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -53,6 +53,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/lists/{list}', [ProjectController::class, 'destroyList'])->name('lists.destroy');
 
     // Workspaces & Settings
+    Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
     Route::get('/settings/workspace', [WorkspaceController::class, 'settings'])->name('workspace.settings');
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->name('workspaces.store');
     Route::post('/workspaces/{workspace}/switch', [WorkspaceController::class, 'switchWorkspace'])->name('workspaces.switch');
@@ -82,8 +83,8 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:6,1')
         ->name('verification.send');
 
-    // Baseplate CRUD users pages (preserved)
-    Route::resource('crud', CRUD::class)->names('crud');
+    // User directory & management
+    Route::resource('users', UserController::class)->names('users');
 
     Route::post('/logout', [Login::class, 'logout'])->name('logout');
 });

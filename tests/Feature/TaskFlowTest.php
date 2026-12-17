@@ -5,6 +5,7 @@ use App\Models\ProjectMember;
 use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\WorkspaceService;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -296,4 +297,98 @@ test('sanctum mobile api supports login, workspace switching, and mine filter', 
     $this->withToken($token)
         ->getJson('/api/tasks?mine=1')
         ->assertOk();
+});
+
+test('workspace management crud and status updates work across web and api', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create([
+        'email' => 'ws-owner@cyberwrath.tech',
+        'password' => 'password123',
+    ]);
+    $ws1 = $wsService->createWorkspace($owner, ['name' => 'Alpha Ops', 'status' => 'active']);
+
+    // Web Inertia /workspaces page lists workspace and status
+    $this->actingAs($owner)
+        ->get('/workspaces')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Workspaces/Index')
+            ->has('workspaces', 1)
+            ->where('workspaces.0.status', 'active')
+        );
+
+    // Web create workspace with on_hold status
+    $this->actingAs($owner)
+        ->post('/workspaces', [
+            'name' => 'Client Sandbox',
+            'description' => 'Paused environment',
+            'status' => 'on_hold',
+        ])
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('workspaces', [
+        'name' => 'Client Sandbox',
+        'status' => 'on_hold',
+    ]);
+
+    $created = Workspace::where('name', 'Client Sandbox')->firstOrFail();
+
+    // Web update status to archived
+    $this->actingAs($owner)
+        ->put("/workspaces/{$created->id}", [
+            'name' => 'Client Sandbox Archived',
+            'description' => 'Done',
+            'status' => 'archived',
+        ])
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('workspaces', [
+        'id' => $created->id,
+        'name' => 'Client Sandbox Archived',
+        'status' => 'archived',
+    ]);
+
+    // API workspace CRUD with Sanctum token
+    $loginRes = $this->postJson('/api/auth/login', [
+        'username' => 'ws-owner@cyberwrath.tech',
+        'password' => 'password123',
+    ])->assertOk();
+
+    $token = $loginRes->json('token');
+
+    $this->withToken($token)
+        ->getJson('/api/workspaces')
+        ->assertOk()
+        ->assertJsonCount(2, 'data')
+        ->assertJsonFragment(['name' => 'Alpha Ops', 'status' => 'active']);
+
+    $apiCreate = $this->withToken($token)
+        ->postJson('/api/workspaces', [
+            'name' => 'API Created Space',
+            'status' => 'on_hold',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.status', 'on_hold');
+
+    $apiWsId = $apiCreate->json('data.id');
+
+    $this->withToken($token)
+        ->putJson("/api/workspaces/{$apiWsId}", [
+            'status' => 'active',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'active');
+
+    $this->withToken($token)
+        ->deleteJson("/api/workspaces/{$apiWsId}")
+        ->assertOk();
+
+    $this->assertDatabaseMissing('workspaces', ['id' => $apiWsId]);
+
+    // Owner deletes web-created archived workspace and falls back cleanly
+    $this->actingAs($owner)
+        ->delete("/workspaces/{$created->id}")
+        ->assertRedirect('/workspaces');
+
+    $this->assertDatabaseMissing('workspaces', ['id' => $created->id]);
 });

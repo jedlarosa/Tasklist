@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 
 const inputClass =
   'h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 dark:border-gray-700 dark:text-white';
@@ -22,9 +22,9 @@ export default function UserForm({ user, mode = 'create' }) {
     const options = { forceFormData: true };
 
     if (isEdit) {
-      put(`/crud/${user.id}`, options);
+      put(`/users/${user.id}`, options);
     } else {
-      post('/crud', options);
+      post('/users', options);
     }
   };
 
@@ -153,12 +153,12 @@ export default function UserForm({ user, mode = 'create' }) {
         >
           {isEdit ? 'Update User' : 'Save User'}
         </button>
-        <a
-          href="/crud"
-          className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300"
+        <Link
+          href="/users"
+          className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/[0.03]"
         >
           Cancel
-        </a>
+        </Link>
       </div>
     </form>
   );

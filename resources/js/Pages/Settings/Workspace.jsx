@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import FlashMessage from '../../Components/FlashMessage';
 import { Avatar } from '../../Components/UI/Avatar';
@@ -26,6 +26,7 @@ export default function Workspace({
   const wsForm = useForm({
     name: workspaceDetails.name || '',
     description: workspaceDetails.description || '',
+    status: workspaceDetails.status || 'active',
   });
 
   const inviteForm = useForm({
@@ -76,7 +77,13 @@ export default function Workspace({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href="/workspaces"
+              className="mr-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+            >
+              All Workspaces
+            </Link>
             {[
               { id: 'members', label: `People (${members.length})` },
               { id: 'roles', label: 'Roles & Permissions' },
@@ -117,6 +124,18 @@ export default function Workspace({
                   onChange={(e) => wsForm.setData('name', e.target.value)}
                   className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Workspace Status</label>
+                <select
+                  value={wsForm.data.status}
+                  onChange={(e) => wsForm.setData('status', e.target.value)}
+                  className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="active">Active</option>
+                  <option value="on_hold">On Hold</option>
+                  <option value="archived">Archived</option>
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">Description</label>

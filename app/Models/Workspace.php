@@ -15,6 +15,7 @@ class Workspace extends Model
     protected $fillable = [
         'name',
         'slug',
+        'status',
         'description',
         'owner_id',
         'settings',

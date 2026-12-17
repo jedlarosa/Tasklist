@@ -34,6 +34,7 @@ class WorkspaceService
             $workspace = Workspace::create([
                 'name' => $data['name'],
                 'slug' => $slug,
+                'status' => $data['status'] ?? 'active',
                 'description' => $data['description'] ?? null,
                 'owner_id' => $owner->id,
                 'settings' => $data['settings'] ?? [

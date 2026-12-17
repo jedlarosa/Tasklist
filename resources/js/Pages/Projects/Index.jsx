@@ -63,7 +63,7 @@ export default function Index({ projects = [], templates = [], showArchived = fa
             <Link
               key={project.id}
               href={`/projects/${project.id}`}
-              className="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-[#111625] dark:hover:border-indigo-500/40"
+              className="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-[#111625] dark:hover:border-indigo-500/40"
             >
               <div>
                 <div className="mb-3 flex items-center justify-between">
@@ -78,8 +78,18 @@ export default function Index({ projects = [], templates = [], showArchived = fa
                       <h3 className="text-base font-bold text-slate-900 group-hover:text-[#5b4ee4] dark:text-white dark:group-hover:text-indigo-300">
                         {project.name}
                       </h3>
-                      <span className="text-[11px] font-medium capitalize text-slate-400">
-                        {project.status?.replace('_', ' ')}
+                      <span
+                        className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                          project.status === 'completed'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                            : project.status === 'on_hold'
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+                              : project.status === 'archived'
+                                ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                : 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                        }`}
+                      >
+                        {(project.status || 'active').replace('_', ' ')}
                       </span>
                     </div>
                   </div>

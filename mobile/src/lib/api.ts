@@ -8,6 +8,8 @@ import type {
   TaskList,
   TaskPriority,
   UserSummary,
+  WorkspaceStatus,
+  WorkspaceSummary,
 } from "./types";
 
 const TOKEN_KEY = "cyberwrath_sanctum_token";
@@ -128,16 +130,32 @@ export const authApi = {
 };
 
 export const workspaceApi = {
+  list: () => apiFetch<{ data: WorkspaceSummary[] }>("/api/workspaces"),
+
   switchWorkspace: (workspaceId: number) =>
     apiFetch<{ data: SessionPayload["current_workspace"] }>(
       `/api/workspaces/${workspaceId}/switch`,
       { method: "POST" }
     ),
 
-  create: (name: string, description?: string) =>
-    apiFetch<{ data: { id: number; name: string } }>("/api/workspaces", {
+  create: (payload: { name: string; description?: string; status?: WorkspaceStatus }) =>
+    apiFetch<{ data: WorkspaceSummary }>("/api/workspaces", {
       method: "POST",
-      body: JSON.stringify({ name, description }),
+      body: JSON.stringify(payload),
+    }),
+
+  update: (
+    workspaceId: number,
+    payload: { name?: string; description?: string | null; status?: WorkspaceStatus }
+  ) =>
+    apiFetch<{ data: WorkspaceSummary }>(`/api/workspaces/${workspaceId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  delete: (workspaceId: number) =>
+    apiFetch<{ message: string }>(`/api/workspaces/${workspaceId}`, {
+      method: "DELETE",
     }),
 
   members: (workspaceId: number) =>

@@ -12,7 +12,8 @@ beforeEach(function () {
 
 test('guests are redirected away from protected pages', function () {
     $this->get('/dashboard')->assertRedirect('/');
-    $this->get('/crud')->assertRedirect('/');
+    $this->get('/users')->assertRedirect('/');
+    $this->get('/workspaces')->assertRedirect('/');
 });
 
 test('the login screen renders as an inertia page', function () {
@@ -61,10 +62,10 @@ test('the users index lists users through inertia', function () {
     User::factory()->count(3)->create();
 
     $this->actingAs(User::factory()->create())
-        ->get('/crud')
+        ->get('/users')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Crud/Index')
+            ->component('Users/Index')
             ->has('users.data', 4)
         );
 });
@@ -73,21 +74,21 @@ test('the create, edit and show pages render through inertia', function () {
     $target = User::factory()->create(['username' => 'target']);
     $admin = User::factory()->create(['role' => 'admin']);
 
-    $this->actingAs($admin)->get('/crud/create')
+    $this->actingAs($admin)->get('/users/create')
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('Crud/Create'));
+        ->assertInertia(fn (Assert $page) => $page->component('Users/Create'));
 
-    $this->actingAs($admin)->get("/crud/{$target->id}/edit")
+    $this->actingAs($admin)->get("/users/{$target->id}/edit")
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Crud/Edit')
+            ->component('Users/Edit')
             ->where('user.id', $target->id)
         );
 
-    $this->actingAs($admin)->get("/crud/{$target->id}")
+    $this->actingAs($admin)->get("/users/{$target->id}")
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Crud/Show')
+            ->component('Users/Show')
             ->where('user.username', 'target')
         );
 });
@@ -95,28 +96,28 @@ test('the create, edit and show pages render through inertia', function () {
 test('an admin can create, update and delete a user', function () {
     $admin = User::factory()->create(['role' => 'admin']);
 
-    $this->actingAs($admin)->post('/crud', [
+    $this->actingAs($admin)->post('/users', [
         'name' => 'New Person',
         'username' => 'newperson',
         'email' => 'new@example.com',
         'role' => 'user',
         'password' => 'secret123',
-    ])->assertRedirect('/crud');
+    ])->assertRedirect('/users');
 
     $this->assertDatabaseHas('users', ['username' => 'newperson', 'email' => 'new@example.com']);
 
     $created = User::where('username', 'newperson')->firstOrFail();
 
-    $this->actingAs($admin)->put("/crud/{$created->id}", [
+    $this->actingAs($admin)->put("/users/{$created->id}", [
         'name' => 'Renamed Person',
         'username' => 'newperson',
         'email' => 'new@example.com',
         'role' => 'user',
-    ])->assertRedirect('/crud');
+    ])->assertRedirect('/users');
 
     $this->assertDatabaseHas('users', ['id' => $created->id, 'name' => 'Renamed Person']);
 
-    $this->actingAs($admin)->delete("/crud/{$created->id}")->assertRedirect('/crud');
+    $this->actingAs($admin)->delete("/users/{$created->id}")->assertRedirect('/users');
 
     $this->assertDatabaseMissing('users', ['id' => $created->id]);
 });
@@ -124,7 +125,7 @@ test('an admin can create, update and delete a user', function () {
 test('creating a user validates required fields', function () {
     $admin = User::factory()->create(['role' => 'admin']);
 
-    $this->actingAs($admin)->post('/crud', [])
+    $this->actingAs($admin)->post('/users', [])
         ->assertSessionHasErrors(['name', 'username', 'email', 'role', 'password']);
 });
 

@@ -28,13 +28,27 @@ import {
   projectApi,
   setApiBaseUrl,
   taskApi,
+  workspaceApi,
 } from "@/lib/api";
-import type { DashboardData, NotificationItem, Project, Task } from "@/lib/types";
+import type { DashboardData, NotificationItem, Project, Task, WorkspaceSummary } from "@/lib/types";
 import CreateTaskModal from "./CreateTaskModal";
 import TaskSheet from "./TaskSheet";
+import WorkspacesView from "./WorkspacesView";
 
-type TabId = "home" | "my-tasks" | "projects" | "inbox" | "settings";
+type TabId = "home" | "my-tasks" | "projects" | "workspaces" | "inbox" | "settings";
 type TaskViewMode = "list" | "board";
+
+const WS_STATUS_DOT: Record<string, string> = {
+  active: "bg-emerald-500",
+  on_hold: "bg-amber-500",
+  archived: "bg-slate-400",
+};
+
+const WS_STATUS_LABEL: Record<string, string> = {
+  active: "Active",
+  on_hold: "On Hold",
+  archived: "Archived",
+};
 
 const PRIORITY_COLORS: Record<string, string> = {
   urgent: "text-rose-500",
@@ -57,6 +71,7 @@ export default function TaskApp() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [workspaceList, setWorkspaceList] = useState<WorkspaceSummary[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -72,17 +87,19 @@ export default function TaskApp() {
   const loadAll = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [dashRes, projRes, taskRes, notifRes] = await Promise.all([
+      const [dashRes, projRes, taskRes, notifRes, wsRes] = await Promise.all([
         dashboardApi.get(),
         projectApi.list(),
         taskApi.list({ per_page: 100 }),
         notificationApi.list(),
+        workspaceApi.list(),
       ]);
       setDashboard(dashRes.data);
       setProjects(projRes.data || []);
       setTasks(taskRes.data || []);
       setNotifications(notifRes.data || []);
       setUnreadCount(notifRes.unread_count || 0);
+      setWorkspaceList(wsRes.data || []);
     } finally {
       setLoadingData(false);
     }
@@ -95,14 +112,16 @@ export default function TaskApp() {
       projectApi.list(),
       taskApi.list({ per_page: 100 }),
       notificationApi.list(),
+      workspaceApi.list(),
     ])
-      .then(([dashRes, projRes, taskRes, notifRes]) => {
+      .then(([dashRes, projRes, taskRes, notifRes, wsRes]) => {
         if (cancelled) return;
         setDashboard(dashRes.data);
         setProjects(projRes.data || []);
         setTasks(taskRes.data || []);
         setNotifications(notifRes.data || []);
         setUnreadCount(notifRes.unread_count || 0);
+        setWorkspaceList(wsRes.data || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -344,7 +363,22 @@ export default function TaskApp() {
                     </option>
                   ))}
                 </select>
-                <p className="text-[10px] text-slate-400">{user?.name}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-[10px] text-slate-400">{user?.name}</p>
+                  <button
+                    type="button"
+                    onClick={() => setTab("workspaces")}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 dark:bg-white/[0.06] dark:text-slate-300"
+                    title="Manage Workspaces"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        WS_STATUS_DOT[currentWorkspace?.status || "active"] || "bg-emerald-500"
+                      }`}
+                    />
+                    {WS_STATUS_LABEL[currentWorkspace?.status || "active"] || "Active"}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -356,6 +390,7 @@ export default function TaskApp() {
                 { id: "my-tasks" as TabId, label: "My Tasks", icon: ListChecks },
                 { id: "inbox" as TabId, label: "Inbox", icon: Inbox, badge: unreadCount },
                 { id: "projects" as TabId, label: "Projects", icon: Folder },
+                { id: "workspaces" as TabId, label: "Workspaces", icon: Layers, badge: workspaceList.length || workspaces.length },
                 { id: "settings" as TabId, label: "Settings", icon: Settings },
               ].map((item) => {
                 const Icon = item.icon;
@@ -492,12 +527,40 @@ export default function TaskApp() {
               {tab === "home" && (currentWorkspace?.name || "Home")}
               {tab === "my-tasks" && "My Tasks"}
               {tab === "inbox" && "Inbox"}
+              {tab === "workspaces" && "Workspaces"}
               {tab === "projects" && (activeProject ? activeProject.name : "Projects")}
               {tab === "settings" && "Settings"}
             </h2>
+            {currentWorkspace && (
+              <button
+                type="button"
+                onClick={() => setTab("workspaces")}
+                className="hidden items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600 sm:inline-flex dark:border-slate-700 dark:bg-white/[0.04] dark:text-slate-300"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    WS_STATUS_DOT[currentWorkspace.status || "active"] || "bg-emerald-500"
+                  }`}
+                />
+                {WS_STATUS_LABEL[currentWorkspace.status || "active"] || "Active"}
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("inbox")}
+              title="Inbox & Notifications"
+              className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 md:hidden dark:border-slate-700"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => void loadAll()}
@@ -524,20 +587,52 @@ export default function TaskApp() {
         <main className="flex-1 overflow-y-auto p-4 pb-24 md:p-6 md:pb-6">
           {tab === "home" && (
             <div className="space-y-5">
+              {/* Workspace Hero Banner */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-white via-white to-indigo-50/60 p-4 dark:border-slate-800 dark:from-[#111625] dark:via-[#111625] dark:to-indigo-950/20">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#5b4ee4] dark:text-indigo-300">
+                      {currentWorkspace?.name || "Workspace"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-white/[0.06] dark:text-slate-300">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          WS_STATUS_DOT[currentWorkspace?.status || "active"] || "bg-emerald-500"
+                        }`}
+                      />
+                      {WS_STATUS_LABEL[currentWorkspace?.status || "active"] || "Active"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+                    Welcome back, {user?.name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab("workspaces")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.04] dark:text-slate-200"
+                >
+                  <Layers className="h-3.5 w-3.5 text-[#5b4ee4]" /> Workspaces ({workspaceList.length || workspaces.length})
+                </button>
+              </div>
+
               {/* KPI Grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
-                  { label: "Total Tasks", val: dashboard?.stats.total ?? 0 },
-                  { label: "In Progress", val: dashboard?.stats.in_progress ?? 0 },
-                  { label: "Overdue", val: dashboard?.stats.overdue ?? 0 },
-                  { label: "Completion", val: `${dashboard?.stats.completion_rate ?? 0}%` },
+                  { label: "Total Tasks", val: dashboard?.stats.total ?? 0, dot: "bg-indigo-500" },
+                  { label: "In Progress", val: dashboard?.stats.in_progress ?? 0, dot: "bg-sky-500" },
+                  { label: "Overdue", val: dashboard?.stats.overdue ?? 0, dot: "bg-rose-500" },
+                  { label: "Completion", val: `${dashboard?.stats.completion_rate ?? 0}%`, dot: "bg-emerald-500" },
                 ].map((k) => (
                   <div
                     key={k.label}
                     className="rounded-xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-[#111625]"
                   >
-                    <p className="text-[11px] font-semibold text-slate-400">{k.label}</p>
-                    <p className="mt-1 text-2xl font-bold">{k.val}</p>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`h-2 w-2 rounded-full ${k.dot}`} />
+                      <p className="text-[11px] font-semibold text-slate-400">{k.label}</p>
+                    </div>
+                    <p className="mt-1.5 text-2xl font-bold">{k.val}</p>
                   </div>
                 ))}
               </div>
@@ -679,7 +774,7 @@ export default function TaskApp() {
                     }}
                     className="rounded-2xl border border-slate-200/80 bg-white p-4 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-[#111625]"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2 font-bold">
                         <span
                           className="h-3 w-3 rounded-[3px]"
@@ -687,10 +782,12 @@ export default function TaskApp() {
                         />
                         {p.name}
                       </span>
-                      <span className="text-xs font-bold text-slate-400">{p.progress}%</span>
+                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold capitalize text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300">
+                        {(p.status || "active").replace("_", " ")}
+                      </span>
                     </div>
                     <p className="mt-1.5 text-xs text-slate-500">
-                      {p.lists?.length || 0} lists • {p.total_tasks} tasks
+                      {p.lists?.length || 0} lists • {p.total_tasks} tasks • {p.progress}% done
                     </p>
                     <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                       <div
@@ -778,6 +875,21 @@ export default function TaskApp() {
 
               {renderTaskGroups()}
             </div>
+          )}
+
+          {tab === "workspaces" && (
+            <WorkspacesView
+              workspaces={workspaceList.length > 0 ? workspaceList : workspaces}
+              currentWorkspaceId={currentWorkspace?.id}
+              onSwitchWorkspace={async (workspaceId) => {
+                await switchWorkspace(workspaceId);
+                await loadAll();
+              }}
+              onWorkspacesChanged={async () => {
+                await refreshSession();
+                await loadAll();
+              }}
+            />
           )}
 
           {tab === "inbox" && (
@@ -886,7 +998,7 @@ export default function TaskApp() {
             { id: "home" as TabId, label: "Home", icon: Home },
             { id: "my-tasks" as TabId, label: "Tasks", icon: ListChecks },
             { id: "projects" as TabId, label: "Projects", icon: Folder },
-            { id: "inbox" as TabId, label: "Inbox", icon: Bell, badge: unreadCount },
+            { id: "workspaces" as TabId, label: "Spaces", icon: Layers },
             { id: "settings" as TabId, label: "Settings", icon: Settings },
           ].map((item) => {
             const Icon = item.icon;
@@ -902,11 +1014,6 @@ export default function TaskApp() {
               >
                 <Icon className="h-4 w-4" />
                 <span>{item.label}</span>
-                {item.badge ? (
-                  <span className="absolute right-4 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] text-white">
-                    {item.badge}
-                  </span>
-                ) : null}
               </button>
             );
           })}

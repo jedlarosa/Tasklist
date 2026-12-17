@@ -39,12 +39,13 @@ class HandleInertiaRequests extends Middleware
             }
 
             $workspaces = $user->workspaces()
-                ->select('workspaces.id', 'workspaces.name', 'workspaces.slug')
+                ->select('workspaces.id', 'workspaces.name', 'workspaces.slug', 'workspaces.status')
                 ->get()
                 ->map(fn ($ws) => [
                     'id' => $ws->id,
                     'name' => $ws->name,
                     'slug' => $ws->slug,
+                    'status' => $ws->status ?? 'active',
                     'role_name' => $ws->pivot->role_name,
                 ]);
 
@@ -70,6 +71,7 @@ class HandleInertiaRequests extends Middleware
                     'id' => $currentWorkspace->id,
                     'name' => $currentWorkspace->name,
                     'slug' => $currentWorkspace->slug,
+                    'status' => $currentWorkspace->status ?? 'active',
                     'description' => $currentWorkspace->description,
                     'owner_id' => $currentWorkspace->owner_id,
                     'role_name' => $roleName,

@@ -9,6 +9,7 @@ import {
   IconChevronDown,
   IconClose,
   IconHamburger,
+  IconLayers,
   IconLogout,
   IconMenuLines,
   IconMoon,
@@ -19,9 +20,17 @@ import {
   IconUsers,
 } from './Icons';
 
+const WS_STATUS_BADGE = {
+  active: { label: 'Active', dot: 'bg-emerald-500' },
+  on_hold: { label: 'On Hold', dot: 'bg-amber-500' },
+  archived: { label: 'Archived', dot: 'bg-slate-400' },
+};
+
 export default function Header({ sidebarToggle, onToggleSidebar }) {
-  const { auth, notifications: notifProps } = usePage().props;
+  const { auth, workspace, notifications: notifProps } = usePage().props;
   const user = auth?.user;
+  const currentWorkspace = workspace?.current;
+  const wsStatus = WS_STATUS_BADGE[currentWorkspace?.status || 'active'] || WS_STATUS_BADGE.active;
   const { isDark, toggle } = useTheme();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -113,6 +122,20 @@ export default function Header({ sidebarToggle, onToggleSidebar }) {
             </kbd>
           </div>
         </form>
+
+        {currentWorkspace && (
+          <Link
+            href="/workspaces"
+            className="hidden items-center gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/50 xl:inline-flex dark:border-slate-800 dark:bg-white/[0.03] dark:text-slate-300"
+            title="Manage Workspaces & Status"
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${wsStatus.dot}`} />
+            <span className="max-w-[140px] truncate">{currentWorkspace.name}</span>
+            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400">
+              {wsStatus.label}
+            </span>
+          </Link>
+        )}
       </div>
 
       <div className="flex items-center gap-2">
@@ -215,6 +238,24 @@ export default function Header({ sidebarToggle, onToggleSidebar }) {
                   >
                     <IconUsers className="h-4 w-4 text-slate-400" />
                     Profile &amp; Password
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/workspaces"
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]"
+                  >
+                    <IconLayers className="h-4 w-4 text-slate-400" />
+                    Workspaces
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/users"
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]"
+                  >
+                    <IconUsers className="h-4 w-4 text-slate-400" />
+                    Users &amp; Team
                   </Link>
                 </li>
                 <li>

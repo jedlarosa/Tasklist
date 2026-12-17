@@ -17,11 +17,27 @@ export interface TaskStatus {
   is_completed: boolean;
 }
 
+export type WorkspaceStatus = "active" | "on_hold" | "archived";
+
 export interface WorkspaceSummary {
   id: number;
   name: string;
   slug: string;
+  status?: WorkspaceStatus;
+  description?: string | null;
+  owner_id?: number;
+  owner?: UserSummary;
   role_name?: string;
+  is_current?: boolean;
+  members_count?: number;
+  projects_count?: number;
+  tasks_count?: number;
+  completed_tasks_count?: number;
+  overdue_tasks_count?: number;
+  completion_rate?: number;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  created_at?: string | null;
   statuses?: TaskStatus[];
 }
 
