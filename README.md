@@ -4,14 +4,16 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
 
 ## Features
 
-- **Multi-Workspace Architecture**: Isolated workspaces with workspace switching, creation, settings, ownership transfer, and SMTP email invitations.
-- **Database-Driven RBAC**: Default workspace roles (`Owner`, `Admin`, `Manager`, `Member`, `Viewer`), custom role creation with 25 granular permissions, and project-level access + permission overrides.
-- **ClickUp-Style Workspace UI**: Expandable `Projects -> Lists` sidebar tree, grouped List View (inline editing, quick-complete, inline task creation, expandable subtasks, floating bulk-action bar), drag-and-drop Kanban Board View (`@dnd-kit`), and split-pane Task Detail Modal.
-- **Projects & Independent Lists**: Project templates, progress tracking, archiving, and independent task lists per project.
+- **Multi-Workspace Management (`/workspaces`)**: Isolated workspaces with full CRUD, lifecycle status tracking (`Active`, `On Hold`, `Archived`), Cards/Table views, completion progress metrics, instant workspace switching, ownership transfer, and SMTP email invitations.
+- **Encrypted Workspace Credentials Vault (`/workspaces/{workspace}/credentials`)**: Per-workspace storage for WordPress logins, server/SSH access, database credentials, hosting/cPanel, DNS/domain notes, API keys, and technical instructions. Both `secret` and `notes` fields are encrypted at rest via Laravel `'encrypted'` casts and guarded by RBAC (`view_workspace_credentials`, `manage_workspace_credentials`), complete with mask/reveal toggles, strong password generator, category/environment filtering, and 1-click copy.
+- **Database-Driven RBAC**: Default workspace roles (`Owner`, `Admin`, `Manager`, `Member`, `Viewer`), custom role creation with 27 granular permissions, and project-level access + permission overrides.
+- **ClickUp-Style Workspace UI**: Expandable `Projects -> Lists` sidebar tree, grouped List View (inline editing, quick-complete, inline task creation, expandable subtasks, floating bulk-action bar), drag-and-drop Kanban Board View (`@dnd-kit`), and split-pane Task Detail Drawer.
+- **Team & User Directory (`/users`)**: Searchable, role-filterable user management CRUD with platform stats, avatar uploads, and verification status indicators.
+- **Projects & Independent Lists**: Project templates, progress tracking, status pills, archiving, and independent task lists per project.
 - **Task Collaboration**: Subtasks, multiple assignees, priority flags, custom workspace statuses, tags, file attachments, `@mention` comments, and activity history.
 - **Personal Dashboard & Calendar**: Real-time statistics, Team Workload overview, status chart, upcoming deadlines, and FullCalendar (Month/Week/Day) with drag-and-drop deadline rescheduling.
 - **Notifications & Email Verification**: In-app notification bell + Inbox page, plus SMTP email verification (`MustVerifyEmail`) and invitation emails.
-- **Mobile & Desktop Companion (`mobile/`)**: Next.js 16 static export + Electron 45 + Capacitor 8 (Android/iOS) connected via Laravel Sanctum Bearer tokens.
+- **Mobile & Desktop Companion (`mobile/`)**: Next.js 16 static export + Electron 45 + Capacitor 8 (Android/iOS) connected via Laravel Sanctum Bearer tokens, including Workspace Management & Credentials Vault views.
 
 ---
 
@@ -62,6 +64,14 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
 ### Default Seeded Account
 
 - **Owner**: `jed@cyberwrath.tech` (username: `jed`, password: `password`)
+
+### Key Web Routes & Sanctum API Endpoints
+
+- **Web App (Inertia)**: `/dashboard`, `/my-tasks`, `/tasks`, `/calendar`, `/inbox`, `/projects`, `/workspaces`, `/workspaces/{workspace}/credentials`, `/settings/workspace`, `/users`, `/profile`
+- **Sanctum API (`/api/*`)**:
+  - `/api/auth/login`, `/api/auth/register`, `/api/auth/logout`, `/api/auth/me`
+  - `/api/workspaces`, `/api/workspaces/{workspace}`, `/api/workspaces/{workspace}/switch`, `/api/workspaces/{workspace}/credentials`
+  - `/api/projects`, `/api/projects/{project}/lists`, `/api/tasks`, `/api/dashboard`, `/api/notifications`
 
 ### Running Backend Tests
 

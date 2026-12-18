@@ -4,6 +4,8 @@ Built with **Next.js 16 (Static Export)**, **React 19**, **Tailwind CSS 4**, **E
 
 Everything compiles from a single Next.js static export (`out/`) so **Web**, **Desktop (Electron)**, and **Mobile (Android + iOS via Capacitor)** share the exact same codebase.
 
+Includes **Home Dashboard**, **My Tasks (List & Kanban Board)**, **Projects & Lists**, **Workspace Management (Status & CRUD)**, **Encrypted Credentials Vault**, **Notifications Inbox**, and configurable API Server URL settings.
+
 ---
 
 ## Requirements
