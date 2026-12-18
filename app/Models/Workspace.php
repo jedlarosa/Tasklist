@@ -84,4 +84,9 @@ class Workspace extends Model
     {
         return $this->hasMany(SavedView::class);
     }
+
+    public function credentials(): HasMany
+    {
+        return $this->hasMany(WorkspaceCredential::class);
+    }
 }

@@ -10,6 +10,7 @@ import {
   IconFolder,
   IconGrid,
   IconInbox,
+  IconKey,
   IconLayers,
   IconList,
   IconPlus,
@@ -46,6 +47,8 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
   const workspace = props.workspace;
   const currentWorkspace = workspace?.current;
   const workspaces = workspace?.list || [];
+  const permissions = workspace?.permissions || [];
+  const canViewCredentials = Boolean(currentWorkspace && permissions.includes('view_workspace_credentials'));
   const unreadCount = props.notifications?.unread_count || 0;
   const sidebarProjects = props.sidebar?.projects || [];
 
@@ -204,6 +207,19 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
                         <IconLayers className="h-3.5 w-3.5 text-slate-400" />
                         Manage Workspaces
                       </Link>
+                      {canViewCredentials && (
+                        <Link
+                          href={`/workspaces/${currentWorkspace.id}/credentials`}
+                          onClick={() => {
+                            setWsDropdownOpen(false);
+                            onCloseMobile?.();
+                          }}
+                          className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.05]"
+                        >
+                          <IconKey className="h-3.5 w-3.5 text-slate-400" />
+                          Credentials Vault
+                        </Link>
+                      )}
                     </div>
                   </div>
                 )}
@@ -404,7 +420,7 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
               href="/workspaces"
               onClick={() => onCloseMobile?.()}
               className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                isActive('/workspaces')
+                currentPath === '/workspaces'
                   ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
                   : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
               }`}
@@ -412,6 +428,20 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
               <IconLayers className="h-4 w-4 shrink-0 text-slate-400" />
               <span className={sidebarToggle ? 'lg:hidden' : ''}>Workspaces</span>
             </Link>
+            {canViewCredentials && (
+              <Link
+                href={`/workspaces/${currentWorkspace.id}/credentials`}
+                onClick={() => onCloseMobile?.()}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  currentPath.includes('/credentials')
+                    ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                <IconKey className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className={sidebarToggle ? 'lg:hidden' : ''}>Credentials Vault</span>
+              </Link>
+            )}
             <Link
               href="/settings/workspace"
               onClick={() => onCloseMobile?.()}

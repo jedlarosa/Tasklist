@@ -6,11 +6,13 @@ use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceCredential;
 use App\Models\WorkspaceInvitation;
 use App\Services\WorkspaceService;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -391,4 +393,129 @@ test('workspace management crud and status updates work across web and api', fun
         ->assertRedirect('/workspaces');
 
     $this->assertDatabaseMissing('workspaces', ['id' => $created->id]);
+});
+
+test('workspace credentials vault encrypts secrets and enforces rbac and workspace isolation', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['email' => 'cred-owner@cyberwrath.tech', 'password' => 'password123']);
+    $member = User::factory()->create();
+    $viewer = User::factory()->create();
+    $outsider = User::factory()->create();
+
+    $wsA = $wsService->createWorkspace($owner, ['name' => 'Client A']);
+    $wsB = $wsService->createWorkspace($outsider, ['name' => 'Client B']);
+
+    $wsService->addMember($wsA, $member, 'Member');
+    $wsService->addMember($wsA, $viewer, 'Viewer');
+
+    // Owner saves WordPress credential on Web
+    $this->actingAs($owner)
+        ->post("/workspaces/{$wsA->id}/credentials", [
+            'title' => 'WordPress Admin Prod',
+            'category' => 'wordpress',
+            'environment' => 'production',
+            'url' => 'https://clienta.com/wp-admin',
+            'username' => 'wpadmin',
+            'secret' => 'SuperSecretWP!99',
+            'notes' => 'WP prefix: wp_ca_',
+        ])
+        ->assertRedirect();
+
+    $cred = WorkspaceCredential::where('workspace_id', $wsA->id)->firstOrFail();
+
+    // Encrypted at rest in DB raw columns
+    $rawRow = DB::table('workspace_credentials')->where('id', $cred->id)->first();
+    expect($rawRow->secret)->not->toBe('SuperSecretWP!99');
+    expect($rawRow->notes)->not->toBe('WP prefix: wp_ca_');
+    expect($cred->secret)->toBe('SuperSecretWP!99');
+    expect($cred->notes)->toBe('WP prefix: wp_ca_');
+
+    // Member can view but cannot create/update/delete
+    $this->actingAs($member)
+        ->get("/workspaces/{$wsA->id}/credentials")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Workspaces/Credentials')
+            ->has('credentials', 1)
+            ->where('canManage', false)
+        );
+
+    $this->actingAs($member)
+        ->post("/workspaces/{$wsA->id}/credentials", [
+            'title' => 'Member Attempt',
+            'category' => 'server',
+            'environment' => 'production',
+        ])
+        ->assertForbidden();
+
+    // Viewer cannot view or manage credentials
+    $this->actingAs($viewer)
+        ->get("/workspaces/{$wsA->id}/credentials")
+        ->assertForbidden();
+
+    // Outsider cannot access Workspace A credentials
+    $this->actingAs($outsider)
+        ->get("/workspaces/{$wsA->id}/credentials")
+        ->assertForbidden();
+
+    // Cross-workspace model mismatch returns 404 even for WsB owner
+    $credB = WorkspaceCredential::create([
+        'workspace_id' => $wsB->id,
+        'created_by' => $outsider->id,
+        'title' => 'VPS B',
+        'category' => 'server',
+        'environment' => 'production',
+        'secret' => 'rootpass',
+    ]);
+
+    $this->actingAs($owner)
+        ->delete("/workspaces/{$wsA->id}/credentials/{$credB->id}")
+        ->assertNotFound();
+
+    // Sanctum API supports listing, creating, updating, and deleting workspace credentials
+    $token = $this->postJson('/api/auth/login', [
+        'username' => 'cred-owner@cyberwrath.tech',
+        'password' => 'password123',
+    ])->assertOk()->json('token');
+
+    $this->withToken($token)
+        ->getJson("/api/workspaces/{$wsA->id}/credentials")
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.secret', 'SuperSecretWP!99')
+        ->assertJsonPath('can_manage', true);
+
+    $apiCreated = $this->withToken($token)
+        ->postJson("/api/workspaces/{$wsA->id}/credentials", [
+            'title' => 'Ubuntu VPS Root',
+            'category' => 'server',
+            'environment' => 'production',
+            'url' => 'ssh root@203.0.113.10',
+            'username' => 'root',
+            'secret' => 'SshPass!2026',
+            'notes' => 'Port 2222',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.category', 'server');
+
+    $apiCredId = $apiCreated->json('data.id');
+
+    $this->withToken($token)
+        ->putJson("/api/workspaces/{$wsA->id}/credentials/{$apiCredId}", [
+            'title' => 'Ubuntu VPS Production',
+            'category' => 'server',
+            'environment' => 'production',
+            'url' => 'ssh root@203.0.113.10 -p 2222',
+            'username' => 'root',
+            'secret' => 'SshPassRotated!2026',
+            'notes' => 'Rotated key',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.secret', 'SshPassRotated!2026');
+
+    $this->withToken($token)
+        ->deleteJson("/api/workspaces/{$wsA->id}/credentials/{$apiCredId}")
+        ->assertOk();
+
+    $this->assertDatabaseMissing('workspace_credentials', ['id' => $apiCredId]);
 });

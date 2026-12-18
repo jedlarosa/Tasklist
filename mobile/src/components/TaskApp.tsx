@@ -11,6 +11,7 @@ import {
   Home,
   Inbox,
   Kanban,
+  KeyRound,
   Layers,
   ListChecks,
   LogOut,
@@ -62,6 +63,7 @@ export default function TaskApp() {
     useAuth();
 
   const [tab, setTab] = useState<TabId>("home");
+  const [vaultWorkspaceId, setVaultWorkspaceId] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<TaskViewMode>("list");
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [selectedListId, setSelectedListId] = useState<number | null>(null);
@@ -401,6 +403,9 @@ export default function TaskApp() {
                     type="button"
                     onClick={() => {
                       setTab(item.id);
+                      if (item.id === "workspaces") {
+                        setVaultWorkspaceId(null);
+                      }
                       if (item.id === "projects") {
                         setSelectedProjectId(null);
                         setSelectedListId(null);
@@ -607,13 +612,30 @@ export default function TaskApp() {
                     Welcome back, {user?.name}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setTab("workspaces")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.04] dark:text-slate-200"
-                >
-                  <Layers className="h-3.5 w-3.5 text-[#5b4ee4]" /> Workspaces ({workspaceList.length || workspaces.length})
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {currentWorkspace && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVaultWorkspaceId(currentWorkspace.id);
+                        setTab("workspaces");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.04] dark:text-slate-200"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-[#5b4ee4]" /> Credentials
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVaultWorkspaceId(null);
+                      setTab("workspaces");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-white/[0.04] dark:text-slate-200"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-[#5b4ee4]" /> Workspaces ({workspaceList.length || workspaces.length})
+                  </button>
+                </div>
               </div>
 
               {/* KPI Grid */}
@@ -881,6 +903,8 @@ export default function TaskApp() {
             <WorkspacesView
               workspaces={workspaceList.length > 0 ? workspaceList : workspaces}
               currentWorkspaceId={currentWorkspace?.id}
+              vaultWorkspaceId={vaultWorkspaceId}
+              onSelectVaultWorkspace={setVaultWorkspaceId}
               onSwitchWorkspace={async (workspaceId) => {
                 await switchWorkspace(workspaceId);
                 await loadAll();
@@ -1007,7 +1031,10 @@ export default function TaskApp() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  if (item.id === "workspaces") setVaultWorkspaceId(null);
+                  setTab(item.id);
+                }}
                 className={`relative flex flex-col items-center gap-0.5 py-1 text-[10px] font-semibold ${
                   active ? "text-[#5b4ee4] dark:text-indigo-400" : "text-slate-400"
                 }`}

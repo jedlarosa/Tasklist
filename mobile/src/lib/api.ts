@@ -8,6 +8,7 @@ import type {
   TaskList,
   TaskPriority,
   UserSummary,
+  WorkspaceCredential,
   WorkspaceStatus,
   WorkspaceSummary,
 } from "./types";
@@ -162,6 +163,54 @@ export const workspaceApi = {
     apiFetch<{ data: Array<{ id: number; user_id: number; role_name: string; user: UserSummary }> }>(
       `/api/workspaces/${workspaceId}/members`
     ),
+
+  credentials: (workspaceId: number) =>
+    apiFetch<{ data: WorkspaceCredential[]; can_manage: boolean }>(
+      `/api/workspaces/${workspaceId}/credentials`
+    ),
+
+  createCredential: (
+    workspaceId: number,
+    payload: {
+      title: string;
+      category: string;
+      environment: string;
+      url?: string | null;
+      username?: string | null;
+      secret?: string | null;
+      notes?: string | null;
+    }
+  ) =>
+    apiFetch<{ data: WorkspaceCredential }>(`/api/workspaces/${workspaceId}/credentials`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateCredential: (
+    workspaceId: number,
+    credentialId: number,
+    payload: {
+      title: string;
+      category: string;
+      environment: string;
+      url?: string | null;
+      username?: string | null;
+      secret?: string | null;
+      notes?: string | null;
+    }
+  ) =>
+    apiFetch<{ data: WorkspaceCredential }>(
+      `/api/workspaces/${workspaceId}/credentials/${credentialId}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteCredential: (workspaceId: number, credentialId: number) =>
+    apiFetch<{ message: string }>(`/api/workspaces/${workspaceId}/credentials/${credentialId}`, {
+      method: "DELETE",
+    }),
 };
 
 export const dashboardApi = {

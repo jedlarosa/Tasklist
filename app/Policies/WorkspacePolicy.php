@@ -35,4 +35,14 @@ class WorkspacePolicy
     {
         return $this->permissions->hasWorkspacePermission($user, $workspace, 'manage_workspace_settings');
     }
+
+    public function viewCredentials(User $user, Workspace $workspace): bool
+    {
+        return $this->permissions->hasWorkspacePermission($user, $workspace, 'view_workspace_credentials');
+    }
+
+    public function manageCredentials(User $user, Workspace $workspace): bool
+    {
+        return $this->permissions->hasWorkspacePermission($user, $workspace, 'manage_workspace_credentials');
+    }
 }

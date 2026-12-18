@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Edit3, Folder, Layers, Plus, Search, Trash2, Users, X } from "lucide-react";
+import { CheckCircle2, Edit3, Folder, KeyRound, Layers, Plus, Search, Trash2, Users, X } from "lucide-react";
 import { ApiError, workspaceApi } from "@/lib/api";
 import type { WorkspaceStatus, WorkspaceSummary } from "@/lib/types";
+import WorkspaceCredentialsPanel from "./WorkspaceCredentialsPanel";
 
 interface Props {
   workspaces: WorkspaceSummary[];
   currentWorkspaceId?: number | null;
+  vaultWorkspaceId?: number | null;
+  onSelectVaultWorkspace?: (workspaceId: number | null) => void;
   onSwitchWorkspace: (workspaceId: number) => Promise<void>;
   onWorkspacesChanged: () => Promise<void>;
 }
@@ -159,6 +162,8 @@ function EditWorkspaceModal({
 export default function WorkspacesView({
   workspaces,
   currentWorkspaceId,
+  vaultWorkspaceId = null,
+  onSelectVaultWorkspace,
   onSwitchWorkspace,
   onWorkspacesChanged,
 }: Props) {
@@ -171,6 +176,21 @@ export default function WorkspacesView({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [editingWorkspace, setEditingWorkspace] = useState<WorkspaceSummary | null>(null);
+  const [internalVaultId, setInternalVaultId] = useState<number | null>(null);
+
+  const activeVaultId = onSelectVaultWorkspace ? vaultWorkspaceId : internalVaultId;
+  const setActiveVaultId = (id: number | null) => {
+    if (onSelectVaultWorkspace) {
+      onSelectVaultWorkspace(id);
+    } else {
+      setInternalVaultId(id);
+    }
+  };
+
+  const activeVaultWorkspace = useMemo(
+    () => (activeVaultId ? workspaces.find((w) => w.id === activeVaultId) || null : null),
+    [activeVaultId, workspaces]
+  );
 
   const counts = useMemo(
     () => ({
@@ -239,6 +259,16 @@ export default function WorkspacesView({
       setError(err instanceof ApiError ? err.message : "Could not delete workspace.");
     }
   };
+
+  if (activeVaultWorkspace) {
+    return (
+      <WorkspaceCredentialsPanel
+        workspace={activeVaultWorkspace}
+        onBack={() => setActiveVaultId(null)}
+        onCredentialsChanged={onWorkspacesChanged}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -437,7 +467,7 @@ export default function WorkspacesView({
                 {ws.description || "No description provided."}
               </p>
 
-              <div className="mt-3 flex items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1">
                   <Folder className="h-3 w-3" /> {ws.projects_count ?? 0} projects
                 </span>
@@ -445,6 +475,9 @@ export default function WorkspacesView({
                   <Users className="h-3 w-3" /> {ws.members_count ?? 0} members
                 </span>
                 <span>{ws.tasks_count ?? 0} tasks</span>
+                <span className="inline-flex items-center gap-1">
+                  <KeyRound className="h-3 w-3" /> {ws.credentials_count ?? 0} logins
+                </span>
               </div>
 
               <div className="mt-3">
@@ -460,7 +493,16 @@ export default function WorkspacesView({
                 </div>
               </div>
 
-              <div className="mt-3.5 flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <div className="mt-3.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                {ws.can_view_credentials !== false && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveVaultId(ws.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-[#5b4ee4] dark:border-slate-700 dark:text-slate-200"
+                  >
+                    <KeyRound className="h-3 w-3" /> Credentials
+                  </button>
+                )}
                 {!isCurrent && (
                   <button
                     type="button"

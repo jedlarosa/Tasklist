@@ -19,6 +19,34 @@ export interface TaskStatus {
 
 export type WorkspaceStatus = "active" | "on_hold" | "archived";
 
+export type CredentialCategory =
+  | "wordpress"
+  | "server"
+  | "database"
+  | "hosting"
+  | "domain"
+  | "api"
+  | "email"
+  | "general";
+
+export type CredentialEnvironment = "production" | "staging" | "development" | "other";
+
+export interface WorkspaceCredential {
+  id: number;
+  workspace_id: number;
+  title: string;
+  category: CredentialCategory;
+  environment: CredentialEnvironment;
+  url?: string | null;
+  username?: string | null;
+  secret?: string | null;
+  notes?: string | null;
+  creator?: { id: number; name: string; username: string } | null;
+  updater?: { id: number; name: string; username: string } | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface WorkspaceSummary {
   id: number;
   name: string;
@@ -31,12 +59,15 @@ export interface WorkspaceSummary {
   is_current?: boolean;
   members_count?: number;
   projects_count?: number;
+  credentials_count?: number;
   tasks_count?: number;
   completed_tasks_count?: number;
   overdue_tasks_count?: number;
   completion_rate?: number;
   can_edit?: boolean;
   can_delete?: boolean;
+  can_view_credentials?: boolean;
+  can_manage_credentials?: boolean;
   created_at?: string | null;
   statuses?: TaskStatus[];
 }

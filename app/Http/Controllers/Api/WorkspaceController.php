@@ -22,6 +22,7 @@ class WorkspaceController extends Controller
             ->withCount([
                 'workspaceMembers as members_count',
                 'projects as projects_count',
+                'credentials as credentials_count',
                 'tasks as tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('is_archived', false),
                 'tasks as completed_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('is_archived', false)->whereNotNull('completed_at'),
                 'tasks as overdue_tasks_count' => fn ($q) => $q->whereNull('parent_id')->where('is_archived', false)->whereNull('completed_at')->whereDate('due_date', '<', today()),
@@ -44,12 +45,15 @@ class WorkspaceController extends Controller
                     'is_current' => (int) $user->current_workspace_id === (int) $ws->id,
                     'members_count' => (int) $ws->members_count,
                     'projects_count' => (int) $ws->projects_count,
+                    'credentials_count' => (int) $ws->credentials_count,
                     'tasks_count' => $total,
                     'completed_tasks_count' => $completed,
                     'overdue_tasks_count' => (int) $ws->overdue_tasks_count,
                     'completion_rate' => $total > 0 ? (int) round(($completed / $total) * 100) : 0,
                     'can_edit' => $permissionService->hasWorkspacePermission($user, $ws, 'edit_workspace'),
                     'can_delete' => $ws->owner_id === $user->id || $permissionService->hasWorkspacePermission($user, $ws, 'delete_workspace'),
+                    'can_view_credentials' => $permissionService->hasWorkspacePermission($user, $ws, 'view_workspace_credentials'),
+                    'can_manage_credentials' => $permissionService->hasWorkspacePermission($user, $ws, 'manage_workspace_credentials'),
                     'created_at' => $ws->created_at?->toDateString(),
                 ];
             });

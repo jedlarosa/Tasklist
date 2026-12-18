@@ -20,6 +20,8 @@ class PermissionService
         'delete_workspace',
         'manage_workspace_members',
         'manage_workspace_settings',
+        'view_workspace_credentials',
+        'manage_workspace_credentials',
         // Projects
         'view_projects',
         'create_projects',
@@ -53,6 +55,8 @@ class PermissionService
             'edit_workspace',
             'manage_workspace_members',
             'manage_workspace_settings',
+            'view_workspace_credentials',
+            'manage_workspace_credentials',
             'view_projects',
             'create_projects',
             'edit_projects',
@@ -76,6 +80,8 @@ class PermissionService
         ],
         'Manager' => [
             'view_workspace',
+            'view_workspace_credentials',
+            'manage_workspace_credentials',
             'view_projects',
             'edit_projects',
             'manage_project_members',
@@ -96,6 +102,7 @@ class PermissionService
         ],
         'Member' => [
             'view_workspace',
+            'view_workspace_credentials',
             'view_projects',
             'view_lists',
             'create_lists',

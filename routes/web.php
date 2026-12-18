@@ -11,6 +11,7 @@ use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WorkspaceController;
+use App\Http\Controllers\WorkspaceCredentialController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -68,6 +69,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/workspaces/{workspace}/roles', [WorkspaceController::class, 'storeRole'])->name('workspaces.roles.store');
     Route::post('/workspaces/{workspace}/statuses', [WorkspaceController::class, 'storeStatus'])->name('workspaces.statuses.store');
     Route::delete('/workspaces/{workspace}/statuses/{status}', [WorkspaceController::class, 'deleteStatus'])->name('workspaces.statuses.destroy');
+
+    // Workspace Credentials Vault
+    Route::get('/workspaces/{workspace}/credentials', [WorkspaceCredentialController::class, 'index'])->name('workspaces.credentials.index');
+    Route::post('/workspaces/{workspace}/credentials', [WorkspaceCredentialController::class, 'store'])->name('workspaces.credentials.store');
+    Route::put('/workspaces/{workspace}/credentials/{credential}', [WorkspaceCredentialController::class, 'update'])->name('workspaces.credentials.update');
+    Route::delete('/workspaces/{workspace}/credentials/{credential}', [WorkspaceCredentialController::class, 'destroy'])->name('workspaces.credentials.destroy');
 
     // Profile & Password
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\TaskListController;
 use App\Http\Controllers\Api\WorkspaceController;
+use App\Http\Controllers\Api\WorkspaceCredentialController;
 use App\Http\Controllers\Dashboard;
 use App\Http\Controllers\NotificationController;
 use Illuminate\Support\Facades\Route;
@@ -32,6 +33,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/workspaces/{workspace}/members', [WorkspaceController::class, 'addMember']);
     Route::put('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'updateMember']);
     Route::delete('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'removeMember']);
+    Route::get('/workspaces/{workspace}/credentials', [WorkspaceCredentialController::class, 'index']);
+    Route::post('/workspaces/{workspace}/credentials', [WorkspaceCredentialController::class, 'store']);
+    Route::put('/workspaces/{workspace}/credentials/{credential}', [WorkspaceCredentialController::class, 'update']);
+    Route::delete('/workspaces/{workspace}/credentials/{credential}', [WorkspaceCredentialController::class, 'destroy']);
 
     // Projects
     Route::get('/projects', [ProjectController::class, 'index']);

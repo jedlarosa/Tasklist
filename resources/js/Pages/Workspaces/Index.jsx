@@ -9,6 +9,7 @@ import {
   IconEdit,
   IconFolder,
   IconGrid,
+  IconKey,
   IconLayers,
   IconList,
   IconPlus,
@@ -307,7 +308,7 @@ export default function Index({ workspaces = [] }) {
                     </p>
 
                     {/* Metrics */}
-                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50/90 p-3 text-center dark:bg-white/[0.03]">
+                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl bg-slate-50/90 p-3 text-center dark:bg-white/[0.03]">
                       <div>
                         <p className="flex items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                           <IconFolder className="h-3 w-3" /> Projects
@@ -323,6 +324,12 @@ export default function Index({ workspaces = [] }) {
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Tasks</p>
                         <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">{ws.tasks_count}</p>
+                      </div>
+                      <div>
+                        <p className="flex items-center justify-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          <IconKey className="h-3 w-3" /> Logins
+                        </p>
+                        <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">{ws.credentials_count ?? 0}</p>
                       </div>
                     </div>
 
@@ -357,7 +364,16 @@ export default function Index({ workspaces = [] }) {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {ws.can_view_credentials && (
+                        <Link
+                          href={`/workspaces/${ws.id}/credentials`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-[#5b4ee4] dark:border-slate-700 dark:text-slate-300"
+                          title="Workspace Credentials & Notes"
+                        >
+                          <IconKey className="h-3 w-3" /> Credentials
+                        </Link>
+                      )}
                       {!ws.is_current ? (
                         <button
                           type="button"
@@ -458,6 +474,14 @@ export default function Index({ workspaces = [] }) {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {ws.can_view_credentials && (
+                            <Link
+                              href={`/workspaces/${ws.id}/credentials`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                            >
+                              <IconKey className="h-3 w-3" /> Credentials ({ws.credentials_count ?? 0})
+                            </Link>
+                          )}
                           {!ws.is_current && (
                             <button
                               type="button"
