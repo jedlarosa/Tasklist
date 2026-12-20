@@ -55,4 +55,10 @@ class TaskPolicy
     {
         return $this->permissions->hasProjectPermission($user, $task->project, 'manage_task_attachments');
     }
+
+    public function trackTime(User $user, Task $task): bool
+    {
+        return $this->permissions->hasProjectPermission($user, $task->project, 'edit_tasks')
+            || $this->permissions->hasProjectPermission($user, $task->project, 'change_task_status');
+    }
 }

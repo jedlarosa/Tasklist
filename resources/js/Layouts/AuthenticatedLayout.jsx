@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Sidebar from '../Components/Sidebar';
 import Overlay from '../Components/Overlay';
 import Header from '../Components/Header';
+import GlobalTimerBar from '../Components/Tasks/GlobalTimerBar';
 
 export default function AuthenticatedLayout({ children }) {
   const [sidebarToggle, setSidebarToggle] = useState(false);
@@ -17,6 +18,8 @@ export default function AuthenticatedLayout({ children }) {
           sidebarToggle={sidebarToggle}
           onToggleSidebar={() => setSidebarToggle((value) => !value)}
         />
+
+        <GlobalTimerBar />
 
         <div className="flex-1">{children}</div>
       </div>

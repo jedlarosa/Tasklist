@@ -1,11 +1,14 @@
 import { Fragment, useMemo, useState } from 'react';
+import { router } from '@inertiajs/react';
 import axios from 'axios';
 import { AvatarGroup } from '../UI/Avatar';
 import { PRIORITY_CONFIG } from '../UI/PriorityFlag';
+import { formatHMS, formatShortDuration, useTimeTracker } from '../../lib/TimeTrackerContext';
 import {
   IconCheckCircle,
   IconChevronDown,
   IconChevronRight,
+  IconClock,
   IconFlag,
   IconMessage,
   IconPaperclip,
@@ -36,6 +39,7 @@ export default function TaskListView({
   const [inlineSubmitting, setInlineSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const perPage = 40;
+  const { activeTimer, elapsedSeconds, startTimer, stopTimer } = useTimeTracker();
 
   const sortedTasks = useMemo(() => {
     const copy = [...tasks];
@@ -311,6 +315,38 @@ export default function TaskListView({
                                     <IconPaperclip className="h-3 w-3" /> {task.attachments_count}
                                   </span>
                                 )}
+                                {((task.tracked_seconds ?? 0) > 0 || activeTimer?.task_id === task.id) && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      activeTimer?.task_id === task.id
+                                        ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
+                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <IconClock className="h-2.5 w-2.5" />
+                                    {activeTimer?.task_id === task.id
+                                      ? formatHMS(elapsedSeconds)
+                                      : formatShortDuration(task.tracked_seconds)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    activeTimer?.task_id === task.id
+                                      ? void stopTimer().then(() =>
+                                          router.reload({ preserveScroll: true, preserveState: true })
+                                        )
+                                      : void startTimer(task.id)
+                                  }
+                                  title={activeTimer?.task_id === task.id ? 'Stop work timer' : 'Start work timer'}
+                                  className={`opacity-0 transition group-hover:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    activeTimer?.task_id === task.id
+                                      ? 'opacity-100 bg-rose-600 text-white'
+                                      : 'bg-indigo-50 text-[#5b4ee4] hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-300'
+                                  }`}
+                                >
+                                  {activeTimer?.task_id === task.id ? 'Stop' : '▶ Time'}
+                                </button>
                               </div>
                             </td>
 

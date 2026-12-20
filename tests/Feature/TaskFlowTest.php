@@ -4,6 +4,8 @@ use App\Models\Project;
 use App\Models\ProjectMember;
 use App\Models\Task;
 use App\Models\TaskList;
+use App\Models\TaskTimeEntry;
+use App\Models\TaskTimeScreenshot;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCredential;
@@ -12,6 +14,7 @@ use App\Services\WorkspaceService;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -518,4 +521,161 @@ test('workspace credentials vault encrypts secrets and enforces rbac and workspa
         ->assertOk();
 
     $this->assertDatabaseMissing('workspace_credentials', ['id' => $apiCredId]);
+});
+
+test('task time tracking supports manual entries, single-active timer, desktop screenshots, and authorization', function () {
+    Storage::fake('local');
+
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['email' => 'timer-owner@cyberwrath.tech', 'password' => 'password123']);
+    $viewer = User::factory()->create();
+    $outsider = User::factory()->create();
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Tracker Studio']);
+    $wsOther = $wsService->createWorkspace($outsider, ['name' => 'Other Studio']);
+    $wsService->addMember($ws, $viewer, 'Viewer');
+
+    $project = Project::create([
+        'workspace_id' => $ws->id,
+        'owner_id' => $owner->id,
+        'name' => 'Tracker Project',
+    ]);
+    ProjectMember::create([
+        'project_id' => $project->id,
+        'user_id' => $viewer->id,
+        'role' => 'viewer',
+    ]);
+
+    $list = TaskList::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'name' => 'Backlog',
+    ]);
+    $status = $ws->statuses()->first();
+
+    $taskA = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Build Tracker UI',
+    ]);
+
+    $taskB = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Deploy Electron App',
+    ]);
+
+    $token = $owner->createToken('owner-test')->plainTextToken;
+    $viewerToken = $viewer->createToken('viewer-test')->plainTextToken;
+    $outsiderToken = $outsider->createToken('outsider-test')->plainTextToken;
+
+    $asToken = function (string $t) {
+        Auth::forgetGuards();
+
+        return $this->withToken($t);
+    };
+
+    // Viewer cannot log manual time or start a timer
+    $asToken($viewerToken)
+        ->postJson("/api/tasks/{$taskA->id}/time-entries/manual", ['duration_minutes' => 30])
+        ->assertForbidden();
+
+    $asToken($viewerToken)
+        ->postJson("/api/tasks/{$taskA->id}/time-entries/start")
+        ->assertForbidden();
+
+    // Outsider cannot view task screenshots or log time
+    $asToken($outsiderToken)
+        ->postJson("/api/tasks/{$taskA->id}/time-entries/start")
+        ->assertForbidden();
+
+    // Log manual time as Owner (45 minutes)
+    $asToken($token)
+        ->postJson("/api/tasks/{$taskA->id}/time-entries/manual", [
+            'duration_minutes' => 45,
+            'note' => 'Database migration design',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.mode', 'manual')
+        ->assertJsonPath('task_actual_minutes', 45);
+
+    expect($taskA->fresh()->actual_minutes)->toBe(45);
+
+    // Start live timer on Task A via Sanctum token
+    $startA = $asToken($token)
+        ->postJson("/api/tasks/{$taskA->id}/time-entries/start", ['note' => 'Coding live'])
+        ->assertCreated()
+        ->assertJsonPath('data.is_running', true);
+
+    $entryAId = $startA->json('data.id');
+
+    $asToken($token)
+        ->getJson('/api/time-tracker/active')
+        ->assertOk()
+        ->assertJsonPath('data.id', $entryAId);
+
+    // Capture a valid 1x1 PNG desktop screenshot onto active timer entry
+    $tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    $shotRes = $asToken($token)
+        ->postJson("/api/time-entries/{$entryAId}/screenshots", [
+            'image_base64' => $tinyPngBase64,
+            'capture_source' => 'electron-desktop',
+        ])
+        ->assertCreated()
+        ->assertJsonPath('data.capture_source', 'electron-desktop');
+
+    $shotId = $shotRes->json('data.id');
+    $shot = TaskTimeScreenshot::findOrFail($shotId);
+    Storage::disk('local')->assertExists($shot->file_path);
+
+    // Authorized member/owner can view screenshot binary, outsider is forbidden
+    $asToken($token)
+        ->get("/api/time-screenshots/{$shotId}/image")
+        ->assertOk();
+
+    $asToken($outsiderToken)
+        ->get("/api/time-screenshots/{$shotId}/image")
+        ->assertForbidden();
+
+    // Starting a new timer on Task B automatically stops running timer on Task A
+    $startB = $asToken($token)
+        ->postJson("/api/tasks/{$taskB->id}/time-entries/start")
+        ->assertCreated()
+        ->assertJsonPath('stopped_previous_entry_id', $entryAId);
+
+    expect(TaskTimeEntry::findOrFail($entryAId)->is_running)->toBeFalse();
+    $entryBId = $startB->json('data.id');
+
+    // Stop Task B timer explicitly
+    $asToken($token)
+        ->postJson("/api/time-entries/{$entryBId}/stop")
+        ->assertOk()
+        ->assertJsonPath('data.is_running', false);
+
+    $asToken($token)
+        ->getJson('/api/time-tracker/active')
+        ->assertOk()
+        ->assertJsonPath('data', null);
+
+    // Showing Task A returns time_entries and time_screenshots
+    $asToken($token)
+        ->getJson("/api/tasks/{$taskA->id}")
+        ->assertOk()
+        ->assertJsonCount(2, 'data.time_entries')
+        ->assertJsonCount(1, 'data.time_screenshots');
+
+    // Deleting entry A deletes its stored screenshot file and recalculates actual_minutes
+    $asToken($token)
+        ->deleteJson("/api/time-entries/{$entryAId}")
+        ->assertOk();
+
+    Storage::disk('local')->assertMissing($shot->file_path);
+    expect(TaskTimeScreenshot::find($shotId))->toBeNull();
+    expect($taskA->fresh()->actual_minutes)->toBe(45);
 });

@@ -95,7 +95,8 @@ class TaskController extends Controller
             'subtasks.status',
             'subtasks.assignees:id,name,username,profile_picture',
         ])
-            ->withCount(['subtasks', 'comments', 'attachments'])
+            ->withCount(['subtasks', 'comments', 'attachments', 'timeScreenshots'])
+            ->withSum('timeEntries as tracked_seconds', 'duration_seconds')
             ->where('workspace_id', $workspace->id)
             ->whereIn('project_id', $accessibleIds)
             ->whereNull('parent_id')

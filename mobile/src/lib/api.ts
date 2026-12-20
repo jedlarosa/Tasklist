@@ -7,6 +7,8 @@ import type {
   Task,
   TaskList,
   TaskPriority,
+  TaskTimeEntry,
+  TaskTimeScreenshot,
   UserSummary,
   WorkspaceCredential,
   WorkspaceStatus,
@@ -319,3 +321,65 @@ export const notificationApi = {
   markAllRead: () =>
     apiFetch<{ message: string }>("/api/notifications/read-all", { method: "POST" }),
 };
+
+export const taskTimeApi = {
+  active: () => apiFetch<{ data: TaskTimeEntry | null }>("/api/time-tracker/active"),
+
+  start: (taskId: number, note?: string) =>
+    apiFetch<{ data: TaskTimeEntry }>(`/api/tasks/${taskId}/time-entries/start`, {
+      method: "POST",
+      body: JSON.stringify({ note: note || null }),
+    }),
+
+  stop: (entryId: number, note?: string) =>
+    apiFetch<{ data: TaskTimeEntry; task_actual_minutes: number | null }>(
+      `/api/time-entries/${entryId}/stop`,
+      {
+        method: "POST",
+        body: JSON.stringify(note !== undefined ? { note } : {}),
+      }
+    ),
+
+  logManual: (taskId: number, payload: { duration_minutes: number; note?: string | null }) =>
+    apiFetch<{ data: TaskTimeEntry; task_actual_minutes: number | null }>(
+      `/api/tasks/${taskId}/time-entries/manual`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteEntry: (entryId: number) =>
+    apiFetch<{ message: string; task_actual_minutes: number | null }>(
+      `/api/time-entries/${entryId}`,
+      { method: "DELETE" }
+    ),
+
+  uploadScreenshot: (
+    entryId: number,
+    payload: { image_base64: string; capture_source?: string; captured_at?: string }
+  ) =>
+    apiFetch<{ data: TaskTimeScreenshot }>(`/api/time-entries/${entryId}/screenshots`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteScreenshot: (screenshotId: number) =>
+    apiFetch<{ message: string }>(`/api/time-screenshots/${screenshotId}`, {
+      method: "DELETE",
+    }),
+};
+
+export async function fetchProtectedImageBlobUrl(imageUrl: string): Promise<string | null> {
+  const token = getToken();
+  const target = imageUrl.startsWith("http") ? imageUrl : `${getApiBaseUrl()}${imageUrl}`;
+  const res = await fetch(target, {
+    headers: {
+      Accept: "image/*",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}

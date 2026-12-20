@@ -9,12 +9,16 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { router } from '@inertiajs/react';
 import axios from 'axios';
 import { AvatarGroup } from '../UI/Avatar';
 import PriorityFlag from '../UI/PriorityFlag';
-import { IconMessage, IconPaperclip, IconPlus } from '../Icons';
+import { formatHMS, formatShortDuration, useTimeTracker } from '../../lib/TimeTrackerContext';
+import { IconClock, IconMessage, IconPaperclip, IconPlus } from '../Icons';
 
 function KanbanCard({ task, onSelectTask }) {
+  const { activeTimer, elapsedSeconds, startTimer, stopTimer } = useTimeTracker();
+  const isTrackingThis = activeTimer?.task_id === task.id;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: `task-${task.id}`,
     data: { task },
@@ -106,6 +110,37 @@ function KanbanCard({ task, onSelectTask }) {
         <AvatarGroup users={task.assignees} max={3} size="xs" />
 
         <div className="flex items-center gap-2.5">
+          {((task.tracked_seconds ?? 0) > 0 || isTrackingThis) && (
+            <span
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                isTrackingThis
+                  ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
+                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <IconClock className="h-2.5 w-2.5" />
+              {isTrackingThis ? formatHMS(elapsedSeconds) : formatShortDuration(task.tracked_seconds)}
+            </span>
+          )}
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isTrackingThis) {
+                void stopTimer().then(() => router.reload({ preserveScroll: true, preserveState: true }));
+              } else {
+                void startTimer(task.id);
+              }
+            }}
+            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+              isTrackingThis
+                ? 'bg-rose-600 text-white'
+                : 'opacity-0 group-hover:opacity-100 bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/20 dark:text-indigo-300'
+            }`}
+          >
+            {isTrackingThis ? 'Stop' : '▶'}
+          </button>
           {task.comments_count > 0 && (
             <span className="inline-flex items-center gap-1">
               <IconMessage className="h-3 w-3" /> {task.comments_count}

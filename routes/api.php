@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\TaskListController;
+use App\Http\Controllers\Api\TaskTimeController;
 use App\Http\Controllers\Api\WorkspaceController;
 use App\Http\Controllers\Api\WorkspaceCredentialController;
 use App\Http\Controllers\Dashboard;
@@ -73,6 +74,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/tasks/{task}/attachments', [TaskController::class, 'storeAttachment']);
     Route::get('/attachments/{attachment}/download', [TaskController::class, 'downloadAttachment'])->name('api.attachments.download');
     Route::delete('/attachments/{attachment}', [TaskController::class, 'destroyAttachment']);
+
+    // Time Tracking & Desktop Work Screenshots
+    Route::get('/time-tracker/active', [TaskTimeController::class, 'active']);
+    Route::post('/tasks/{task}/time-entries/start', [TaskTimeController::class, 'start']);
+    Route::post('/tasks/{task}/time-entries/manual', [TaskTimeController::class, 'storeManual']);
+    Route::post('/time-entries/{entry}/stop', [TaskTimeController::class, 'stop']);
+    Route::delete('/time-entries/{entry}', [TaskTimeController::class, 'destroyEntry']);
+    Route::post('/time-entries/{entry}/screenshots', [TaskTimeController::class, 'storeScreenshot']);
+    Route::get('/time-screenshots/{screenshot}/image', [TaskTimeController::class, 'viewScreenshot'])->name('api.time-screenshots.image');
+    Route::delete('/time-screenshots/{screenshot}', [TaskTimeController::class, 'destroyScreenshot']);
 
     // Tags & Saved Views
     Route::get('/tags', [TagController::class, 'index']);

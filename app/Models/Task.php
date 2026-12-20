@@ -100,4 +100,14 @@ class Task extends Model
     {
         return $this->hasMany(TaskActivity::class)->latest();
     }
+
+    public function timeEntries(): HasMany
+    {
+        return $this->hasMany(TaskTimeEntry::class)->latest('started_at');
+    }
+
+    public function timeScreenshots(): HasMany
+    {
+        return $this->hasMany(TaskTimeScreenshot::class)->latest('captured_at');
+    }
 }

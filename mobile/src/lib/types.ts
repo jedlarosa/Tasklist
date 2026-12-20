@@ -141,6 +141,57 @@ export interface TaskAttachment {
   download_url: string;
 }
 
+export interface TaskTimeScreenshot {
+  id: number;
+  workspace_id: number;
+  task_id: number;
+  task_time_entry_id: number;
+  user_id: number;
+  original_name: string;
+  mime_type: string;
+  file_size: number;
+  capture_source: string;
+  captured_at: string;
+  image_url: string;
+  user?: {
+    id: number;
+    name: string;
+    username: string;
+    profile_picture?: string | null;
+  } | null;
+}
+
+export interface TaskTimeEntry {
+  id: number;
+  workspace_id: number;
+  project_id: number;
+  task_id: number;
+  user_id: number;
+  mode: "timer" | "manual";
+  started_at: string;
+  ended_at?: string | null;
+  duration_seconds: number;
+  elapsed_seconds: number;
+  note?: string | null;
+  is_running: boolean;
+  created_at: string;
+  user?: {
+    id: number;
+    name: string;
+    username: string;
+    profile_picture?: string | null;
+  } | null;
+  task?: {
+    id: number;
+    title: string;
+    actual_minutes?: number | null;
+    project?: { id: number; name: string; color: string } | null;
+    list?: { id: number; name: string } | null;
+    status?: { id: number; name: string; color: string } | null;
+  } | null;
+  screenshots?: TaskTimeScreenshot[];
+}
+
 export type TaskPriority = "urgent" | "high" | "normal" | "low";
 
 export interface Task {
@@ -158,6 +209,7 @@ export interface Task {
   due_date?: string | null;
   estimated_minutes?: number | null;
   actual_minutes?: number | null;
+  tracked_seconds?: number;
   position: number;
   is_archived: boolean;
   completed_at?: string | null;
@@ -179,10 +231,14 @@ export interface Task {
   completed_subtasks_count: number;
   comments_count: number;
   attachments_count: number;
+  screenshots_count?: number;
+  can_track_time?: boolean;
   subtasks?: Task[];
   comments?: TaskComment[];
   attachments?: TaskAttachment[];
   activities?: TaskActivity[];
+  time_entries?: TaskTimeEntry[];
+  time_screenshots?: TaskTimeScreenshot[];
 }
 
 export interface DashboardData {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, protocol, shell } from "electron";
+import { app, BrowserWindow, desktopCapturer, ipcMain, Menu, protocol, screen, shell } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -104,6 +104,7 @@ async function createWindow() {
     show: false,
     backgroundColor: "#0a0a0a",
     webPreferences: {
+      preload: path.join(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -128,9 +129,44 @@ async function createWindow() {
   }
 }
 
+function registerScreenshotIpc() {
+  ipcMain.handle("desktop:capture-screenshot", async () => {
+    try {
+      const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 1440, height: 900 },
+      });
+
+      const target =
+        sources.find((source) => String(source.display_id) === String(cursorDisplay.id)) ||
+        sources[0];
+
+      if (!target) {
+        return { ok: false, error: "No screen source available." };
+      }
+
+      const jpeg = target.thumbnail.toJPEG(82);
+      return {
+        ok: true,
+        base64: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+        mimeType: "image/jpeg",
+        displayName: target.name,
+        capturedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to capture desktop screen.",
+      };
+    }
+  });
+}
+
 app.whenReady().then(async () => {
   // No File/Edit/View/Window menu bar on the app window.
   Menu.setApplicationMenu(null);
+  registerScreenshotIpc();
 
   if (!DEV_URL) {
     registerBundleProtocol();

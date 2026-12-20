@@ -58,12 +58,12 @@ class AuthController extends Controller
 
         $loginField = filter_var($validated['username'], FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
-        if (! Auth::attempt([$loginField => $validated['username'], 'password' => $validated['password']])) {
+        if (! Auth::guard('web')->attempt([$loginField => $validated['username'], 'password' => $validated['password']])) {
             return response()->json(['message' => 'Invalid credentials.'], 422);
         }
 
         /** @var User $user */
-        $user = $request->user();
+        $user = Auth::guard('web')->user();
         if (! WorkspaceContext::resolve($user)) {
             $workspaceService->createWorkspace($user, [
                 'name' => "{$user->name}'s Workspace",

@@ -46,7 +46,8 @@ class TaskController extends Controller
             'subtasks.status',
             'subtasks.assignees:id,name,username,profile_picture',
         ])
-            ->withCount(['subtasks', 'comments', 'attachments'])
+            ->withCount(['subtasks', 'comments', 'attachments', 'timeScreenshots'])
+            ->withSum('timeEntries as tracked_seconds', 'duration_seconds')
             ->where('workspace_id', $workspace->id)
             ->whereIn('project_id', $accessibleIds)
             ->whereNull('parent_id')
@@ -189,6 +190,9 @@ class TaskController extends Controller
             'comments.user:id,name,username,profile_picture',
             'attachments.user:id,name,username',
             'activities.user:id,name,username',
+            'timeEntries.user:id,name,username,profile_picture',
+            'timeEntries.screenshots.user:id,name,username,profile_picture',
+            'timeScreenshots.user:id,name,username,profile_picture',
         ]);
 
         return response()->json(['data' => new TaskResource($task)]);

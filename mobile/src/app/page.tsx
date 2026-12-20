@@ -1,6 +1,7 @@
 "use client";
 
 import { useAuth } from "@/context/AuthContext";
+import { TimeTrackerProvider } from "@/context/TimeTrackerContext";
 import AuthScreen from "@/components/AuthScreen";
 import TaskApp from "@/components/TaskApp";
 
@@ -20,5 +21,11 @@ export default function HomePage() {
     );
   }
 
-  return user ? <TaskApp /> : <AuthScreen />;
+  return user ? (
+    <TimeTrackerProvider>
+      <TaskApp />
+    </TimeTrackerProvider>
+  ) : (
+    <AuthScreen />
+  );
 }

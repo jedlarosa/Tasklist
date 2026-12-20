@@ -90,7 +90,8 @@ class ProjectController extends Controller
             'subtasks.status',
             'subtasks.assignees:id,name,username,profile_picture',
         ])
-            ->withCount(['subtasks', 'comments', 'attachments'])
+            ->withCount(['subtasks', 'comments', 'attachments', 'timeScreenshots'])
+            ->withSum('timeEntries as tracked_seconds', 'duration_seconds')
             ->where('workspace_id', $workspace->id)
             ->where('project_id', $project->id)
             ->whereNull('parent_id')

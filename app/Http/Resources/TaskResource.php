@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Gate;
 
 class TaskResource extends JsonResource
 {
@@ -24,6 +25,7 @@ class TaskResource extends JsonResource
             'due_date' => $this->due_date?->toDateString(),
             'estimated_minutes' => $this->estimated_minutes,
             'actual_minutes' => $this->actual_minutes,
+            'tracked_seconds' => (int) ($this->tracked_seconds ?? ($this->relationLoaded('timeEntries') ? $this->timeEntries->sum('duration_seconds') : ($this->actual_minutes ? $this->actual_minutes * 60 : 0))),
             'position' => $this->position,
             'is_archived' => $this->is_archived,
             'completed_at' => $this->completed_at?->toISOString(),
@@ -62,6 +64,8 @@ class TaskResource extends JsonResource
             'completed_subtasks_count' => $this->completed_subtasks_count ?? ($this->relationLoaded('subtasks') ? $this->subtasks->whereNotNull('completed_at')->count() : 0),
             'comments_count' => $this->comments_count ?? ($this->relationLoaded('comments') ? $this->comments->count() : 0),
             'attachments_count' => $this->attachments_count ?? ($this->relationLoaded('attachments') ? $this->attachments->count() : 0),
+            'screenshots_count' => $this->time_screenshots_count ?? ($this->relationLoaded('timeScreenshots') ? $this->timeScreenshots->count() : 0),
+            'can_track_time' => $request->user() ? Gate::forUser($request->user())->allows('trackTime', $this->resource) : false,
             'subtasks' => $this->whenLoaded('subtasks', fn () => TaskResource::collection($this->subtasks)->resolve()),
             'comments' => $this->whenLoaded('comments', fn () => $this->comments->map(fn ($comment) => [
                 'id' => $comment->id,
@@ -96,6 +100,8 @@ class TaskResource extends JsonResource
                     'username' => $act->user->username,
                 ] : null,
             ])),
+            'time_entries' => $this->whenLoaded('timeEntries', fn () => TaskTimeEntryResource::collection($this->timeEntries)->resolve($request)),
+            'time_screenshots' => $this->whenLoaded('timeScreenshots', fn () => TaskTimeScreenshotResource::collection($this->timeScreenshots)->resolve($request)),
         ];
     }
 }
