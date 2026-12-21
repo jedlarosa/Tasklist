@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TaskStorageCleanup;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,13 @@ class Workspace extends Model
         return [
             'settings' => 'array',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (Workspace $workspace) {
+            TaskStorageCleanup::deleteForWorkspace($workspace->id);
+        });
     }
 
     public function owner(): BelongsTo

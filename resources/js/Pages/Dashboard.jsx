@@ -21,6 +21,8 @@ export default function Dashboard({
   workspaceMembers = [],
   tags = [],
   recentActivity = [],
+  recentNotifications = [],
+  unreadNotificationsCount = 0,
 }) {
   const { auth, workspace } = usePage().props;
   const statuses = workspace?.current?.statuses || [];
@@ -233,8 +235,8 @@ export default function Dashboard({
           </div>
         </div>
 
-        {/* Bottom 3-Column Row */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {/* Bottom 4-Column Row */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
           {/* Project Progress */}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
             <div className="mb-4 flex items-center justify-between">
@@ -288,19 +290,97 @@ export default function Dashboard({
             </div>
           </div>
 
+          {/* Notifications */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Notifications</h2>
+                {unreadNotificationsCount > 0 && (
+                  <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {unreadNotificationsCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {unreadNotificationsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => router.post('/inbox/read-all', {}, { preserveScroll: true })}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                  >
+                    Mark all read
+                  </button>
+                )}
+                <Link href="/inbox" className="text-xs font-semibold text-[#5b4ee4] hover:underline dark:text-indigo-400">
+                  Inbox
+                </Link>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              {recentNotifications.length === 0 ? (
+                <p className="text-xs text-slate-400">You&apos;re all caught up.</p>
+              ) : (
+                recentNotifications.slice(0, 7).map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => {
+                      if (!n.read_at) {
+                        router.post(`/inbox/${n.id}/read`, {}, { preserveScroll: true });
+                      }
+                      if (n.data?.task_id) {
+                        setSelectedTaskId(n.data.task_id);
+                      } else {
+                        router.visit('/inbox');
+                      }
+                    }}
+                    className={`flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-slate-50 dark:hover:bg-white/[0.03] ${
+                      !n.read_at ? 'bg-indigo-50/50 dark:bg-indigo-500/10' : ''
+                    }`}
+                  >
+                    <span
+                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        !n.read_at ? 'bg-[#5b4ee4]' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-2 font-medium text-slate-800 dark:text-slate-200">
+                        {n.data?.message || n.data?.task_title || 'Task notification'}
+                      </p>
+                      <span className="block text-[10px] text-slate-400">
+                        {new Date(n.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
           {/* Recent Activity */}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
             <h2 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">Recent Activity</h2>
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {recentActivity.length === 0 ? (
                 <p className="text-xs text-slate-400">No recent activity.</p>
               ) : (
                 recentActivity.slice(0, 7).map((act) => (
-                  <div key={act.id} className="text-xs text-slate-600 dark:text-slate-400">
+                  <button
+                    key={act.id}
+                    type="button"
+                    disabled={!act.task_id}
+                    onClick={() => act.task_id && setSelectedTaskId(act.task_id)}
+                    className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-600 transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent dark:text-slate-400 dark:hover:bg-white/[0.03]"
+                  >
                     <span className="font-semibold text-slate-900 dark:text-slate-200">{act.user?.name || 'System'}</span>{' '}
                     {act.description}
+                    {act.project?.name && (
+                      <span className="ml-1 text-[10px] font-medium text-[#5b4ee4] dark:text-indigo-400">
+                        • {act.project.name}
+                      </span>
+                    )}
                     <span className="block text-[10px] text-slate-400">{new Date(act.created_at).toLocaleString()}</span>
-                  </div>
+                  </button>
                 ))
               )}
             </div>

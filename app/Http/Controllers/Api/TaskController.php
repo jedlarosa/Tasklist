@@ -13,9 +13,9 @@ use App\Models\TaskList;
 use App\Models\TaskStatus;
 use App\Models\User;
 use App\Models\WorkspaceMember;
-use App\Notifications\TaskNotification;
 use App\Services\ActivityLogger;
 use App\Services\PermissionService;
+use App\Services\TaskNotifier;
 use App\Support\WorkspaceContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,7 +94,7 @@ class TaskController extends Controller
         return TaskResource::collection($tasks)->response();
     }
 
-    public function store(Request $request, ActivityLogger $logger): JsonResponse
+    public function store(Request $request, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         $user = $request->user();
         $workspace = WorkspaceContext::resolve($user);
@@ -127,7 +127,9 @@ class TaskController extends Controller
             $status = TaskStatus::where('workspace_id', $workspace->id)->orderByDesc('is_default')->orderBy('position')->first();
         }
 
-        $task = DB::transaction(function () use ($validated, $list, $workspace, $user, $status) {
+        $assignedUserIds = [];
+
+        $task = DB::transaction(function () use ($validated, $list, $workspace, $user, $status, &$assignedUserIds) {
             $maxPos = Task::where('task_list_id', $list->id)->where('status_id', $status?->id)->max('position') ?? -1;
 
             $task = Task::create([
@@ -148,15 +150,11 @@ class TaskController extends Controller
             ]);
 
             if (! empty($validated['assignee_ids'])) {
-                $validUserIds = WorkspaceMember::where('workspace_id', $workspace->id)
+                $assignedUserIds = WorkspaceMember::where('workspace_id', $workspace->id)
                     ->whereIn('user_id', $validated['assignee_ids'])
                     ->pluck('user_id')
                     ->all();
-                $task->assignees()->sync($validUserIds);
-
-                foreach (User::whereIn('id', $validUserIds)->where('id', '!=', $user->id)->get() as $assignee) {
-                    $assignee->notify(new TaskNotification('assigned', $task, $user, "{$user->name} assigned you to \"{$task->title}\""));
-                }
+                $task->assignees()->sync($assignedUserIds);
             }
 
             if (! empty($validated['tag_ids'])) {
@@ -168,6 +166,16 @@ class TaskController extends Controller
         });
 
         $logger->logTask($task, $user, 'task_created', "Created task \"{$task->title}\"");
+
+        if ($assignedUserIds !== []) {
+            $notifier->sendToUsers(
+                User::whereIn('id', $assignedUserIds)->get(),
+                $task,
+                $user,
+                'assigned',
+                "{$user->name} assigned you to \"{$task->title}\""
+            );
+        }
 
         $task->load(['status', 'project:id,name,color', 'list:id,name', 'creator:id,name,username,profile_picture', 'assignees:id,name,username,profile_picture', 'tags:id,name,color', 'subtasks']);
 
@@ -198,7 +206,7 @@ class TaskController extends Controller
         return response()->json(['data' => new TaskResource($task)]);
     }
 
-    public function update(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function update(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('update', $task);
 
@@ -222,12 +230,17 @@ class TaskController extends Controller
             $validated['project_id'] = $newList->project_id;
         }
 
+        $oldStatusId = $task->status_id;
+        $oldStatusName = $task->status?->name ?? 'None';
+        $oldPriority = $task->priority;
+        $oldDueDate = $task->due_date?->toDateString();
+
+        $newStatus = null;
         if (isset($validated['status_id'])) {
-            $status = TaskStatus::where('workspace_id', $task->workspace_id)->findOrFail($validated['status_id']);
-            $validated['completed_at'] = $status->is_completed ? ($task->completed_at ?? now()) : null;
+            $newStatus = TaskStatus::where('workspace_id', $task->workspace_id)->findOrFail($validated['status_id']);
+            $validated['completed_at'] = $newStatus->is_completed ? ($task->completed_at ?? now()) : null;
         }
 
-        $oldDueDate = $task->due_date?->toDateString();
         $task->update($validated);
 
         if (array_key_exists('tag_ids', $validated)) {
@@ -235,13 +248,44 @@ class TaskController extends Controller
             $task->tags()->sync($validTagIds);
         }
 
-        if (array_key_exists('due_date', $validated) && $oldDueDate !== ($validated['due_date'] ?? null)) {
-            $logger->logTask($task, $request->user(), 'due_date_changed', 'Updated due date', [
+        $actor = $request->user();
+
+        if ($newStatus && $oldStatusId !== $newStatus->id) {
+            $eventType = $newStatus->is_completed ? 'completed' : 'status_changed';
+            $logger->logTask($task, $actor, 'status_changed', "Changed status from {$oldStatusName} to {$newStatus->name}");
+            $notifier->notifyStakeholders(
+                $task,
+                $actor,
+                $eventType,
+                "{$actor->name} changed status of \"{$task->title}\" from {$oldStatusName} to {$newStatus->name}"
+            );
+        } elseif (isset($validated['priority']) && $oldPriority !== $task->priority) {
+            $logger->logTask($task, $actor, 'priority_changed', "Changed priority from {$oldPriority} to {$task->priority}");
+            $notifier->notifyStakeholders(
+                $task,
+                $actor,
+                'priority_changed',
+                "{$actor->name} changed priority of \"{$task->title}\" from {$oldPriority} to {$task->priority}"
+            );
+        } elseif (array_key_exists('due_date', $validated) && $oldDueDate !== ($validated['due_date'] ?? null)) {
+            $logger->logTask($task, $actor, 'due_date_changed', 'Updated due date', [
                 'from' => $oldDueDate,
                 'to' => $validated['due_date'] ?? null,
             ]);
+            $notifier->notifyStakeholders(
+                $task,
+                $actor,
+                'due_date_changed',
+                "{$actor->name} updated the due date on \"{$task->title}\""
+            );
         } else {
-            $logger->logTask($task, $request->user(), 'task_updated', "Updated task \"{$task->title}\"");
+            $logger->logTask($task, $actor, 'task_updated', "Updated task \"{$task->title}\"");
+            $notifier->notifyStakeholders(
+                $task,
+                $actor,
+                'task_updated',
+                "{$actor->name} updated \"{$task->title}\""
+            );
         }
 
         $task->load(['status', 'project:id,name,color', 'list:id,name', 'creator:id,name,username,profile_picture', 'assignees:id,name,username,profile_picture', 'tags:id,name,color', 'subtasks.status', 'subtasks.assignees']);
@@ -283,7 +327,7 @@ class TaskController extends Controller
         return response()->json(['data' => new TaskResource($copy)], 201);
     }
 
-    public function updateStatus(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function updateStatus(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('changeStatus', $task);
 
@@ -301,12 +345,19 @@ class TaskController extends Controller
             'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
         ]);
 
-        $logger->logTask($task, $request->user(), 'status_changed', "Changed status from {$oldStatusName} to {$status->name}");
+        $actor = $request->user();
+        $logger->logTask($task, $actor, 'status_changed', "Changed status from {$oldStatusName} to {$status->name}");
+        $notifier->notifyStakeholders(
+            $task,
+            $actor,
+            $status->is_completed ? 'completed' : 'status_changed',
+            "{$actor->name} changed status of \"{$task->title}\" from {$oldStatusName} to {$status->name}"
+        );
 
         return response()->json(['data' => new TaskResource($task->fresh(['status', 'assignees', 'tags', 'project', 'list']))]);
     }
 
-    public function updatePriority(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function updatePriority(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('changePriority', $task);
 
@@ -317,12 +368,19 @@ class TaskController extends Controller
         $old = $task->priority;
         $task->update(['priority' => $validated['priority']]);
 
-        $logger->logTask($task, $request->user(), 'priority_changed', "Changed priority from {$old} to {$validated['priority']}");
+        $actor = $request->user();
+        $logger->logTask($task, $actor, 'priority_changed', "Changed priority from {$old} to {$validated['priority']}");
+        $notifier->notifyStakeholders(
+            $task,
+            $actor,
+            'priority_changed',
+            "{$actor->name} changed priority of \"{$task->title}\" from {$old} to {$validated['priority']}"
+        );
 
         return response()->json(['data' => new TaskResource($task->fresh(['status', 'assignees', 'tags']))]);
     }
 
-    public function updateAssignees(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function updateAssignees(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('assign', $task);
 
@@ -342,8 +400,14 @@ class TaskController extends Controller
         $task->assignees()->sync($validUserIds);
 
         $actor = $request->user();
-        foreach (User::whereIn('id', $newlyAddedIds)->where('id', '!=', $actor->id)->get() as $assignee) {
-            $assignee->notify(new TaskNotification('assigned', $task, $actor, "{$actor->name} assigned you to \"{$task->title}\""));
+        if ($newlyAddedIds !== []) {
+            $notifier->sendToUsers(
+                User::whereIn('id', $newlyAddedIds)->get(),
+                $task,
+                $actor,
+                'assigned',
+                "{$actor->name} assigned you to \"{$task->title}\""
+            );
         }
 
         $logger->logTask($task, $actor, 'assignees_changed', 'Updated task assignees');
@@ -351,7 +415,7 @@ class TaskController extends Controller
         return response()->json(['data' => new TaskResource($task->fresh(['assignees', 'status', 'tags']))]);
     }
 
-    public function reorder(Request $request): JsonResponse
+    public function reorder(Request $request, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         $validated = $request->validate([
             'status_id' => ['required', 'exists:task_statuses,id'],
@@ -364,24 +428,44 @@ class TaskController extends Controller
         abort_if(! $workspace, 404);
 
         $status = TaskStatus::where('workspace_id', $workspace->id)->findOrFail($validated['status_id']);
+        $movedTasks = [];
 
-        DB::transaction(function () use ($validated, $status, $workspace) {
+        DB::transaction(function () use ($validated, $status, $workspace, &$movedTasks) {
             foreach ($validated['ordered_ids'] as $position => $taskId) {
-                $task = Task::where('workspace_id', $workspace->id)->find($taskId);
+                $task = Task::with('status')->where('workspace_id', $workspace->id)->find($taskId);
                 if ($task && Gate::allows('changeStatus', $task)) {
+                    $oldStatusId = $task->status_id;
+                    $oldStatusName = $task->status?->name ?? 'None';
+
                     $task->update([
                         'status_id' => $status->id,
                         'position' => $position,
                         'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
                     ]);
+
+                    if ($oldStatusId !== $status->id) {
+                        $movedTasks[] = ['task' => $task, 'old_status' => $oldStatusName];
+                    }
                 }
             }
         });
 
+        foreach ($movedTasks as $item) {
+            $movedTask = $item['task']->fresh(['status', 'assignees', 'creator', 'project', 'list']);
+            $oldStatusName = $item['old_status'];
+            $logger->logTask($movedTask, $user, 'status_changed', "Changed status from {$oldStatusName} to {$status->name}");
+            $notifier->notifyStakeholders(
+                $movedTask,
+                $user,
+                $status->is_completed ? 'completed' : 'status_changed',
+                "{$user->name} moved \"{$movedTask->title}\" from {$oldStatusName} to {$status->name}"
+            );
+        }
+
         return response()->json(['message' => 'Tasks reordered.']);
     }
 
-    public function bulk(Request $request, ActivityLogger $logger): JsonResponse
+    public function bulk(Request $request, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         $validated = $request->validate([
             'task_ids' => ['required', 'array', 'min:1'],
@@ -397,8 +481,10 @@ class TaskController extends Controller
         abort_if(! $workspace, 404);
 
         $tasks = Task::where('workspace_id', $workspace->id)->whereIn('id', $validated['task_ids'])->get();
+        $statusUpdated = [];
+        $newlyAssigned = [];
 
-        DB::transaction(function () use ($tasks, $validated, $workspace, $user, $logger) {
+        DB::transaction(function () use ($tasks, $validated, $workspace, $user, $logger, &$statusUpdated, &$newlyAssigned) {
             foreach ($tasks as $task) {
                 if ($validated['action'] === 'status' && Gate::allows('changeStatus', $task)) {
                     $status = TaskStatus::where('workspace_id', $workspace->id)->findOrFail($validated['status_id']);
@@ -407,23 +493,51 @@ class TaskController extends Controller
                         'completed_at' => $status->is_completed ? ($task->completed_at ?? now()) : null,
                     ]);
                     $logger->logTask($task, $user, 'status_changed', "Bulk updated status to {$status->name}");
+                    $statusUpdated[] = ['task' => $task, 'status' => $status];
                 } elseif ($validated['action'] === 'assign' && Gate::allows('assign', $task)) {
                     $validUserIds = WorkspaceMember::where('workspace_id', $workspace->id)
                         ->whereIn('user_id', $validated['assignee_ids'] ?? [])
                         ->pluck('user_id')
                         ->all();
+                    $existingIds = $task->assignees()->pluck('users.id')->all();
+                    $addedIds = array_diff($validUserIds, $existingIds);
                     $task->assignees()->syncWithoutDetaching($validUserIds);
                     $logger->logTask($task, $user, 'assignees_changed', 'Bulk assigned users');
+                    if ($addedIds !== []) {
+                        $newlyAssigned[] = ['task' => $task, 'user_ids' => $addedIds];
+                    }
                 } elseif ($validated['action'] === 'delete' && Gate::allows('delete', $task)) {
                     $task->delete();
                 }
             }
         });
 
+        foreach ($statusUpdated as $entry) {
+            $updatedTask = $entry['task']->fresh(['status', 'assignees', 'creator', 'project', 'list']);
+            $status = $entry['status'];
+            $notifier->notifyStakeholders(
+                $updatedTask,
+                $user,
+                $status->is_completed ? 'completed' : 'status_changed',
+                "{$user->name} changed status of \"{$updatedTask->title}\" to {$status->name}"
+            );
+        }
+
+        foreach ($newlyAssigned as $entry) {
+            $assignedTask = $entry['task']->fresh(['status', 'assignees', 'project', 'list']);
+            $notifier->sendToUsers(
+                User::whereIn('id', $entry['user_ids'])->get(),
+                $assignedTask,
+                $user,
+                'assigned',
+                "{$user->name} assigned you to \"{$assignedTask->title}\""
+            );
+        }
+
         return response()->json(['message' => 'Bulk action applied.']);
     }
 
-    public function storeSubtask(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function storeSubtask(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('create', [Task::class, $task->project]);
 
@@ -449,12 +563,19 @@ class TaskController extends Controller
             'position' => $maxPos + 1,
         ]);
 
-        $logger->logTask($task, $request->user(), 'subtask_added', "Added subtask \"{$subtask->title}\"");
+        $actor = $request->user();
+        $logger->logTask($task, $actor, 'subtask_added', "Added subtask \"{$subtask->title}\"");
+        $notifier->notifyStakeholders(
+            $task,
+            $actor,
+            'subtask_added',
+            "{$actor->name} added subtask \"{$subtask->title}\" to \"{$task->title}\""
+        );
 
         return response()->json(['data' => new TaskResource($subtask->load('status', 'assignees'))], 201);
     }
 
-    public function storeComment(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function storeComment(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('comment', $task);
 
@@ -479,17 +600,24 @@ class TaskController extends Controller
         ]);
 
         $actor = $request->user();
-        foreach ($mentionedUsers as $mentioned) {
-            if ($mentioned->id !== $actor->id) {
-                $mentioned->notify(new TaskNotification('mentioned', $task, $actor, "{$actor->name} mentioned you on \"{$task->title}\""));
-            }
+        if ($mentionedUsers->isNotEmpty()) {
+            $notifier->sendToUsers(
+                $mentionedUsers,
+                $task,
+                $actor,
+                'mentioned',
+                "{$actor->name} mentioned you on \"{$task->title}\""
+            );
         }
 
-        foreach ($task->assignees as $assignee) {
-            if ($assignee->id !== $actor->id && ! $mentionedUsers->contains('id', $assignee->id)) {
-                $assignee->notify(new TaskNotification('commented', $task, $actor, "{$actor->name} commented on \"{$task->title}\""));
-            }
-        }
+        $notifier->notifyStakeholders(
+            $task,
+            $actor,
+            'commented',
+            "{$actor->name} commented on \"{$task->title}\"",
+            [],
+            $mentionedUsers->pluck('id')->all()
+        );
 
         $logger->logTask($task, $actor, 'comment_added', 'Added a comment');
 
@@ -516,7 +644,7 @@ class TaskController extends Controller
         return response()->json(['message' => 'Comment deleted.']);
     }
 
-    public function storeAttachment(Request $request, Task $task, ActivityLogger $logger): JsonResponse
+    public function storeAttachment(Request $request, Task $task, ActivityLogger $logger, TaskNotifier $notifier): JsonResponse
     {
         Gate::authorize('attach', $task);
 
@@ -536,7 +664,14 @@ class TaskController extends Controller
             'file_size' => $file->getSize(),
         ]);
 
-        $logger->logTask($task, $request->user(), 'attachment_added', "Uploaded {$attachment->original_name}");
+        $actor = $request->user();
+        $logger->logTask($task, $actor, 'attachment_added', "Uploaded {$attachment->original_name}");
+        $notifier->notifyStakeholders(
+            $task,
+            $actor,
+            'attachment_added',
+            "{$actor->name} uploaded \"{$attachment->original_name}\" on \"{$task->title}\""
+        );
 
         return response()->json([
             'data' => [

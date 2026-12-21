@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TaskStorageCleanup;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -39,6 +40,13 @@ class Task extends Model
             'is_archived' => 'boolean',
             'completed_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (Task $task) {
+            TaskStorageCleanup::deleteForTask($task);
+        });
     }
 
     public function workspace(): BelongsTo

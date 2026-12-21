@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\TaskStorageCleanup;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +33,13 @@ class TaskTimeEntry extends Model
             'duration_seconds' => 'integer',
             'is_running' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (TaskTimeEntry $entry) {
+            TaskStorageCleanup::deleteForTimeEntry($entry->id, $entry->workspace_id, $entry->task_id);
+        });
     }
 
     public function workspace(): BelongsTo

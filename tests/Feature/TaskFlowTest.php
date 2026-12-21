@@ -3,6 +3,7 @@
 use App\Models\Project;
 use App\Models\ProjectMember;
 use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\TaskList;
 use App\Models\TaskTimeEntry;
 use App\Models\TaskTimeScreenshot;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceCredential;
 use App\Models\WorkspaceInvitation;
+use App\Notifications\TaskNotification;
 use App\Services\WorkspaceService;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -190,7 +192,7 @@ test('task CRUD, subtasks, assignments, comments, attachments, kanban reorder, a
     $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/comments", [
         'body' => 'Check this @teammate',
     ])->assertCreated();
-    expect($teammate->fresh()->unreadNotifications()->count())->toBe(2);
+    expect($teammate->fresh()->unreadNotifications()->count())->toBe(3);
 
     // Upload attachment
     $attRes = $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/attachments", [
@@ -678,4 +680,306 @@ test('task time tracking supports manual entries, single-active timer, desktop s
     Storage::disk('local')->assertMissing($shot->file_path);
     expect(TaskTimeScreenshot::find($shotId))->toBeNull();
     expect($taskA->fresh()->actual_minutes)->toBe(45);
+});
+
+test('deleting tasks, subtasks, lists, projects, or workspaces deletes screenshot and attachment files from disk', function () {
+    Storage::fake('local');
+
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create();
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Cleanup Ops']);
+    $project = Project::create([
+        'workspace_id' => $ws->id,
+        'owner_id' => $owner->id,
+        'name' => 'Cleanup Project',
+    ]);
+    $list = TaskList::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'name' => 'List One',
+    ]);
+    $status = $ws->statuses()->first();
+    $token = $owner->createToken('cleanup')->plainTextToken;
+    $tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    $makeShotForTask = function (Task $task) use ($token, $tinyPngBase64): string {
+        $entryId = $this->withToken($token)
+            ->postJson("/api/tasks/{$task->id}/time-entries/start")
+            ->assertCreated()
+            ->json('data.id');
+
+        $shotId = $this->withToken($token)
+            ->postJson("/api/time-entries/{$entryId}/screenshots", [
+                'image_base64' => $tinyPngBase64,
+                'capture_source' => 'electron-desktop',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        return TaskTimeScreenshot::findOrFail($shotId)->file_path;
+    };
+
+    // 1. Task delete cleans its screenshot, attachment, AND descendant subtask screenshots
+    $parentTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Parent Task',
+    ]);
+    $subtask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'parent_id' => $parentTask->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Child Subtask',
+    ]);
+
+    $parentShotPath = $makeShotForTask($parentTask);
+    $subtaskShotPath = $makeShotForTask($subtask);
+
+    Storage::disk('local')->put("attachments/workspace-{$ws->id}/doc.txt", 'hello');
+    TaskAttachment::create([
+        'task_id' => $parentTask->id,
+        'user_id' => $owner->id,
+        'original_name' => 'doc.txt',
+        'file_path' => "attachments/workspace-{$ws->id}/doc.txt",
+        'mime_type' => 'text/plain',
+        'file_size' => 5,
+    ]);
+
+    Storage::disk('local')->assertExists($parentShotPath);
+    Storage::disk('local')->assertExists($subtaskShotPath);
+    Storage::disk('local')->assertExists("attachments/workspace-{$ws->id}/doc.txt");
+
+    $this->withToken($token)
+        ->deleteJson("/api/tasks/{$parentTask->id}")
+        ->assertOk();
+
+    Storage::disk('local')->assertMissing($parentShotPath);
+    Storage::disk('local')->assertMissing($subtaskShotPath);
+    Storage::disk('local')->assertMissing("attachments/workspace-{$ws->id}/doc.txt");
+
+    // 2. Bulk delete cleans screenshot files
+    $bulkTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Bulk Task',
+    ]);
+    $bulkShotPath = $makeShotForTask($bulkTask);
+
+    $this->withToken($token)
+        ->postJson('/api/tasks/bulk', [
+            'task_ids' => [$bulkTask->id],
+            'action' => 'delete',
+        ])
+        ->assertOk();
+
+    Storage::disk('local')->assertMissing($bulkShotPath);
+
+    // 3. List delete cleans task screenshot files
+    $listTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'List Task',
+    ]);
+    $listShotPath = $makeShotForTask($listTask);
+
+    $this->withToken($token)
+        ->deleteJson("/api/lists/{$list->id}")
+        ->assertOk();
+
+    Storage::disk('local')->assertMissing($listShotPath);
+
+    // 4. Workspace delete wipes workspace screenshots & directories
+    $listTwo = TaskList::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'name' => 'List Two',
+    ]);
+    $wsTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $listTwo->id,
+        'status_id' => $status->id,
+        'creator_id' => $owner->id,
+        'title' => 'Workspace Task',
+    ]);
+    $wsShotPath = $makeShotForTask($wsTask);
+
+    $this->withToken($token)
+        ->deleteJson("/api/workspaces/{$ws->id}")
+        ->assertOk();
+
+    Storage::disk('local')->assertMissing($wsShotPath);
+});
+
+test('sends email and database notifications on task assignment and activity', function () {
+    Notification::fake();
+    Storage::fake('local');
+
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'notifowner', 'name' => 'Notif Owner']);
+    $assignee = User::factory()->create(['username' => 'notifassignee', 'name' => 'Notif Assignee']);
+    $secondMember = User::factory()->create(['username' => 'secondmember', 'name' => 'Second Member']);
+    $restrictedMember = User::factory()->create(['username' => 'restricteduser', 'name' => 'Restricted User']);
+    $outsider = User::factory()->create(['username' => 'outsideruser']);
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Notif WS']);
+    $wsService->addMember($ws, $assignee, 'Member');
+    $wsService->addMember($ws, $secondMember, 'Member');
+    $wsService->addMember($ws, $restrictedMember, 'Member');
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Alpha']);
+    ProjectMember::create(['project_id' => $project->id, 'user_id' => $assignee->id, 'role' => 'member']);
+    ProjectMember::create(['project_id' => $project->id, 'user_id' => $secondMember->id, 'role' => 'member']);
+
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Backlog']);
+    $todo = $ws->statuses()->where('slug', 'to-do')->first();
+    $done = $ws->statuses()->where('slug', 'done')->first();
+
+    // 1. Create task assigned to $assignee -> sends both database and mail notification
+    $res = $this->actingAs($owner)->postJson('/api/tasks', [
+        'task_list_id' => $list->id,
+        'status_id' => $todo->id,
+        'title' => 'Deploy Production Server',
+        'assignee_ids' => [$assignee->id],
+    ])->assertCreated();
+
+    $taskId = $res->json('data.id');
+
+    Notification::assertSentTo($assignee, TaskNotification::class, function (TaskNotification $notification, array $channels) use ($assignee) {
+        $mail = $notification->toMail($assignee);
+
+        return $notification->eventType === 'assigned'
+            && in_array('database', $channels, true)
+            && in_array('mail', $channels, true)
+            && str_contains($mail->subject, 'Task Assigned to You')
+            && str_contains($mail->subject, 'Deploy Production Server');
+    });
+
+    // 2. Reassign to add $secondMember -> sends 'assigned' notification to $secondMember
+    $this->actingAs($owner)->putJson("/api/tasks/{$taskId}/assignees", [
+        'assignee_ids' => [$assignee->id, $secondMember->id],
+    ])->assertOk();
+
+    Notification::assertSentTo($secondMember, TaskNotification::class, function (TaskNotification $notification, array $channels) {
+        return $notification->eventType === 'assigned'
+            && in_array('database', $channels, true)
+            && in_array('mail', $channels, true);
+    });
+
+    // 3. Task activity updates: status, priority, due date, subtask, comment (with unauthorized mention check), attachment
+    $this->actingAs($owner)->patchJson("/api/tasks/{$taskId}/status", [
+        'status_id' => $done->id,
+    ])->assertOk();
+
+    Notification::assertSentTo($assignee, TaskNotification::class, function (TaskNotification $notification, array $channels) {
+        return $notification->eventType === 'completed'
+            && in_array('mail', $channels, true)
+            && in_array('database', $channels, true);
+    });
+
+    $this->actingAs($owner)->patchJson("/api/tasks/{$taskId}/priority", [
+        'priority' => 'urgent',
+    ])->assertOk();
+
+    Notification::assertSentTo($assignee, TaskNotification::class, fn (TaskNotification $n) => $n->eventType === 'priority_changed');
+
+    $this->actingAs($owner)->putJson("/api/tasks/{$taskId}", [
+        'due_date' => now()->addDays(3)->toDateString(),
+    ])->assertOk();
+
+    Notification::assertSentTo($assignee, TaskNotification::class, fn (TaskNotification $n) => $n->eventType === 'due_date_changed');
+
+    $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/subtasks", [
+        'title' => 'Verify DNS',
+    ])->assertCreated();
+
+    Notification::assertSentTo($assignee, TaskNotification::class, fn (TaskNotification $n) => $n->eventType === 'subtask_added');
+
+    $this->actingAs($assignee)->postJson("/api/tasks/{$taskId}/comments", [
+        'body' => 'Ready for final signoff @restricteduser',
+    ])->assertCreated();
+
+    // Creator ($owner) is also notified on stakeholder activity
+    Notification::assertSentTo($owner, TaskNotification::class, fn (TaskNotification $n, array $channels) => $n->eventType === 'commented' && in_array('mail', $channels, true));
+
+    // Restricted workspace member (no project access and not assigned) & outsider are never notified
+    Notification::assertNotSentTo($restrictedMember, TaskNotification::class);
+    Notification::assertNotSentTo($outsider, TaskNotification::class);
+
+    $this->actingAs($owner)->postJson("/api/tasks/{$taskId}/attachments", [
+        'file' => UploadedFile::fake()->create('checklist.txt', 10),
+    ])->assertCreated();
+
+    Notification::assertSentTo($assignee, TaskNotification::class, fn (TaskNotification $n) => $n->eventType === 'attachment_added');
+});
+
+test('system dashboard displays live notifications and recent task activity', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'dashowner', 'name' => 'Dash Owner']);
+    $member = User::factory()->create(['username' => 'dashmember', 'name' => 'Dash Member']);
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Dashboard WS']);
+    $wsService->addMember($ws, $member, 'Member');
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Core App']);
+    ProjectMember::create(['project_id' => $project->id, 'user_id' => $member->id, 'role' => 'member']);
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Sprint 1']);
+    $inProgress = $ws->statuses()->where('slug', 'in-progress')->first();
+
+    $taskRes = $this->actingAs($owner)->postJson('/api/tasks', [
+        'task_list_id' => $list->id,
+        'title' => 'Configure Email Alerts',
+        'assignee_ids' => [$member->id],
+    ])->assertCreated();
+
+    $taskId = $taskRes->json('data.id');
+
+    $this->actingAs($owner)->patchJson("/api/tasks/{$taskId}/status", [
+        'status_id' => $inProgress->id,
+    ])->assertOk();
+
+    // API dashboard returns recentNotifications, unreadNotificationsCount, and recentActivity
+    Auth::forgetGuards();
+    $memberToken = $member->createToken('mobile')->plainTextToken;
+
+    $dashJson = $this->withToken($memberToken)
+        ->getJson('/api/dashboard')
+        ->assertOk();
+
+    expect($dashJson->json('data.unreadNotificationsCount'))->toBe(2);
+    expect($dashJson->json('data.recentNotifications'))->toHaveCount(2);
+    expect($dashJson->json('data.recentActivity'))->not->toBeEmpty();
+
+    // Inertia web /dashboard receives notifications and activity
+    $this->actingAs($member)
+        ->withSession(['current_workspace_id' => $ws->id])
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Dashboard')
+            ->where('unreadNotificationsCount', 2)
+            ->has('recentNotifications', 2)
+            ->has('recentActivity')
+        );
+
+    // Mark first notification read and verify unread count drops to 1
+    $firstNotifId = $dashJson->json('data.recentNotifications.0.id');
+    $this->post("/inbox/{$firstNotifId}/read")->assertRedirect();
+
+    $this->withToken($memberToken)
+        ->getJson('/api/dashboard')
+        ->assertOk()
+        ->assertJsonPath('data.unreadNotificationsCount', 1);
 });

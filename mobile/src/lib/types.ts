@@ -126,9 +126,12 @@ export interface TaskComment {
 
 export interface TaskActivity {
   id: number;
+  task_id?: number | null;
+  project_id?: number | null;
   action: string;
   description: string;
   created_at: string;
+  project?: { id: number; name: string } | null;
   user?: { id: number; name: string; username: string } | null;
 }
 
@@ -262,6 +265,8 @@ export interface DashboardData {
   >;
   tags: Tag[];
   recentActivity: TaskActivity[];
+  recentNotifications?: NotificationItem[];
+  unreadNotificationsCount?: number;
 }
 
 export interface NotificationItem {

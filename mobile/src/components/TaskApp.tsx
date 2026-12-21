@@ -861,6 +861,99 @@ export default function TaskApp() {
                 </div>
               </div>
 
+              {/* Notifications & Recent Activity */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold">Notifications</h3>
+                      {unreadCount > 0 && (
+                        <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {unreadCount}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab("inbox")}
+                      className="text-xs font-semibold text-[#5b4ee4]"
+                    >
+                      Inbox →
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {notifications.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-400">
+                        You&apos;re all caught up.
+                      </p>
+                    ) : (
+                      notifications.slice(0, 5).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.read_at) {
+                              void markNotifRead(n.id);
+                            }
+                            if (n.data?.task_id) {
+                              setSelectedTaskId(n.data.task_id);
+                            } else {
+                              setTab("inbox");
+                            }
+                          }}
+                          className={`flex w-full items-start gap-2 py-2 text-left text-xs ${
+                            !n.read_at ? "font-semibold" : "text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
+                          <span
+                            className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                              !n.read_at ? "bg-[#5b4ee4]" : "bg-slate-300 dark:bg-slate-700"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-slate-800 dark:text-slate-200">
+                              {n.data?.message || n.data?.task_title || "Task activity"}
+                            </p>
+                            <span className="text-[10px] text-slate-400">
+                              {new Date(n.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">
+                  <h3 className="mb-3 text-sm font-bold">Recent Activity</h3>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(dashboard?.recentActivity || []).length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-400">
+                        No recent activity.
+                      </p>
+                    ) : (
+                      (dashboard?.recentActivity || []).slice(0, 6).map((act) => (
+                        <button
+                          key={act.id}
+                          type="button"
+                          disabled={!act.task_id}
+                          onClick={() => act.task_id && setSelectedTaskId(act.task_id)}
+                          className="block w-full py-2 text-left text-xs text-slate-600 disabled:cursor-default dark:text-slate-400"
+                        >
+                          <span className="font-semibold text-slate-900 dark:text-slate-200">
+                            {act.user?.name || "System"}
+                          </span>{" "}
+                          {act.description}
+                          <span className="block text-[10px] text-slate-400">
+                            {new Date(act.created_at).toLocaleString()}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Team Workload */}
               {members.length > 0 && (
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">

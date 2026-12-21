@@ -4,9 +4,19 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class TaskAttachment extends Model
 {
+    protected static function booted(): void
+    {
+        static::deleting(function (TaskAttachment $attachment) {
+            if ($attachment->file_path) {
+                Storage::disk('local')->delete($attachment->file_path);
+            }
+        });
+    }
+
     protected $fillable = [
         'task_id',
         'user_id',

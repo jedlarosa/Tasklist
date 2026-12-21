@@ -157,11 +157,15 @@ class Dashboard extends Controller
         $workspace = Workspace::find($workspaceId);
         $tags = $workspace ? $workspace->tags()->orderBy('name')->get() : collect();
 
-        $recentActivity = TaskActivity::with(['user:id,name,username,profile_picture', 'task:id,title', 'project:id,name'])
+        $recentActivity = TaskActivity::with(['user:id,name,username,profile_picture', 'task:id,title,project_id', 'project:id,name'])
             ->where('workspace_id', $workspaceId)
+            ->where(fn ($q) => $q->whereNull('project_id')->orWhereIn('project_id', $accessibleIds))
             ->latest()
-            ->limit(10)
+            ->limit(12)
             ->get();
+
+        $recentNotifications = $user->notifications()->latest()->limit(10)->get();
+        $unreadNotificationsCount = $user->unreadNotifications()->count();
 
         return [
             'stats' => [
@@ -182,6 +186,8 @@ class Dashboard extends Controller
             'workspaceMembers' => $workspaceMembers,
             'tags' => $tags,
             'recentActivity' => $recentActivity,
+            'recentNotifications' => $recentNotifications,
+            'unreadNotificationsCount' => $unreadNotificationsCount,
         ];
     }
 }
