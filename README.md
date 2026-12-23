@@ -6,15 +6,15 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
 
 - **Multi-Workspace Management (`/workspaces`)**: Isolated workspaces with full CRUD, lifecycle status tracking (`Active`, `On Hold`, `Archived`), Cards/Table views, completion progress metrics, instant workspace switching, ownership transfer, and SMTP email invitations.
 - **Encrypted Workspace Credentials Vault (`/workspaces/{workspace}/credentials`)**: Per-workspace storage for WordPress logins, server/SSH access, database credentials, hosting/cPanel, DNS/domain notes, API keys, and technical instructions. Both `secret` and `notes` fields are encrypted at rest via Laravel `'encrypted'` casts and guarded by RBAC (`view_workspace_credentials`, `manage_workspace_credentials`), complete with mask/reveal toggles, strong password generator, category/environment filtering, and 1-click copy.
-- **Database-Driven RBAC**: Default workspace roles (`Owner`, `Admin`, `Manager`, `Member`, `Viewer`), custom role creation with 27 granular permissions, and project-level access + permission overrides.
-- **ClickUp-Style Workspace UI**: Expandable `Projects -> Lists` sidebar tree, grouped List View (inline editing, quick-complete, inline task creation, expandable subtasks, floating bulk-action bar), drag-and-drop Kanban Board View (`@dnd-kit`), and split-pane Task Detail Drawer.
-- **Team & User Directory (`/users`)**: Searchable, role-filterable user management CRUD with platform stats, avatar uploads, and verification status indicators.
-- **Projects & Independent Lists**: Project templates, progress tracking, status pills, archiving, and independent task lists per project.
-- **Task Collaboration**: Subtasks, multiple assignees, priority flags, custom workspace statuses, tags, file attachments, `@mention` comments, and activity history.
-- **Task Time Tracking & Desktop Work Screenshots**: Track time on any task either via **Manual Time Entries** (hours/minutes + work notes) or a **Live Work Timer** with persistent active-timer bar. While a timer runs, the Electron desktop app captures automatic Upwork-style desktop snapshots via `desktopCapturer` (`1m`/`3m`/`5m`/`10m` intervals + instant **Snap**), while web browsers capture one-shot desktop snapshots via `getDisplayMedia` (immediately stopping tracks after each frame, plus `Ctrl+V` clipboard paste/upload and interval due reminders). Screenshots are stored privately on the `local` disk behind `TaskPolicy` authorization with gallery previews and lightbox inspection.
-- **Personal Dashboard & Calendar**: Real-time statistics, Team Workload overview, status chart, upcoming deadlines, and FullCalendar (Month/Week/Day) with drag-and-drop deadline rescheduling.
-- **Notifications & Email Verification**: In-app notification bell + Inbox page, plus SMTP email verification (`MustVerifyEmail`) and invitation emails.
-- **Mobile & Desktop Companion (`mobile/`)**: Next.js 16 static export + Electron 45 + Capacitor 8 (Android/iOS) connected via Laravel Sanctum Bearer tokens, including Workspace Management & Credentials Vault views.
+- **Database-Driven RBAC**: Default workspace roles (`Owner`, `Admin`, `Manager`, `Member`, `Viewer`), custom role creation/editing/deletion with 27 granular permissions, and project-level access + per-member `allow`/`deny` permission overrides.
+- **ClickUp-Style Workspace UI**: Expandable `Projects -> Lists` sidebar tree, grouped List View (inline editing, quick-complete, inline task creation, expandable subtasks, Created Date & Tags columns, tag filtering, debounced search, floating bulk-action bar, Saved Views modal with sharing & deletion), drag-and-drop Kanban Board View (`@dnd-kit`), and split-pane Task Detail Drawer (including Move to List).
+- **Platform Admin User Directory (`/users`)**: Searchable, role-filterable user management CRUD restricted strictly to platform administrators (`role = admin`), with verification badges and self-delete protection.
+- **Projects & Independent Lists**: Project templates, project duplication, progress tracking, status pills, archiving, and full List management (create, rename, edit description, reorder, archive, delete).
+- **Reports & CSV Exports (`/reports`, `/api/reports`, `/reports/export`)**: Permission-gated workspace analytics (`view_reports`, `export_reports`) tracking completion rates, overdue counts, estimated vs. tracked hours per project and team member, with safe RFC 4180 CSV export.
+- **Task Time Tracking & Desktop Work Screenshots**: Track time on any task either via **Manual Time Entries** (hours/minutes + work notes) or a **Live Work Timer** with persistent active-timer bar (`tasks:process-automations` auto-caps stale timers over 12h). While a timer runs, the Electron desktop app captures automatic Upwork-style desktop snapshots via `desktopCapturer` (`1m`/`3m`/`5m`/`10m` intervals + instant **Snap**), while web browsers capture one-shot desktop snapshots via `getDisplayMedia` (immediately stopping tracks after each frame, plus `Ctrl+V` clipboard paste/upload and interval due reminders). Screenshots are stored privately on the `local` disk behind `TaskPolicy` authorization with gallery previews and lightbox inspection.
+- **Personal Dashboard & Calendar**: Real-time statistics, live **Notifications** & clickable **Recent Activity** feed, Team Workload overview, status chart, upcoming deadlines, and FullCalendar (Month/Week/Day) with drag-and-drop deadline rescheduling.
+- **Notifications, Scheduled Reminders & Email Verification**: In-app notification bell + Inbox page, synchronous or queue-backed SMTP emails (`QUEUE_TASK_MAIL=true` + `queue:work`), daily due-soon/overdue scheduled reminders (`tasks:process-automations`), SMTP email verification (`MustVerifyEmail`), and workspace invitation emails.
+- **Mobile & Desktop Companion (`mobile/`)**: Next.js 16 static export + Electron 45 + Capacitor 8 (Android/iOS) connected via Laravel Sanctum Bearer tokens, including Login/Register/Forgot & Reset Password, Profile & Password settings, Calendar schedule view, Workspace Management & Credentials Vault, and live Notifications.
 
 ---
 
@@ -38,11 +38,14 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
    DB_USERNAME=root
    DB_PASSWORD=
 
+   QUEUE_CONNECTION=database
+   QUEUE_TASK_MAIL=false # Set true with `php artisan queue:work` to dispatch task emails asynchronously
+
    MAIL_MAILER=smtp
    MAIL_SCHEME=smtps
    MAIL_HOST=mail.cyberwrath.tech
    MAIL_PORT=465
-   MAIL_VERIFY_PEER=false
+   MAIL_VERIFY_PEER=true # Keep peer TLS verification enabled in production
    MAIL_USERNAME="tasklist@cyberwrath.tech"
    MAIL_PASSWORD="your-smtp-password"
    MAIL_FROM_ADDRESS="tasklist@cyberwrath.tech"
@@ -62,17 +65,23 @@ A full-stack, multi-user, ClickUp-inspired project and task management platform 
    ```
    Or run `php artisan serve` (serves at `http://localhost:8000`).
 
+   For scheduled deadline/overdue reminders and stale timer cleanup (`tasks:process-automations`), run the Laravel scheduler in production:
+   ```bash
+   php artisan schedule:work
+   ```
+   *(Or configure a cron calling `php artisan schedule:run` every minute.)*
+
 ### Default Seeded Account
 
 - **Owner**: `jed@cyberwrath.tech` (username: `jed`, password: `password`)
 
 ### Key Web Routes & Sanctum API Endpoints
 
-- **Web App (Inertia)**: `/dashboard`, `/my-tasks`, `/tasks`, `/calendar`, `/inbox`, `/projects`, `/workspaces`, `/workspaces/{workspace}/credentials`, `/settings/workspace`, `/users`, `/profile`
+- **Web App (Inertia)**: `/dashboard`, `/my-tasks`, `/tasks`, `/calendar`, `/inbox`, `/reports`, `/reports/export`, `/projects`, `/workspaces`, `/workspaces/{workspace}/credentials`, `/settings/workspace`, `/users` *(platform admins only)*, `/profile`
 - **Sanctum API (`/api/*`)**:
-  - `/api/auth/login`, `/api/auth/register`, `/api/auth/logout`, `/api/auth/me`
+  - `/api/auth/login`, `/api/auth/register`, `/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/profile`, `/api/auth/password`
   - `/api/workspaces`, `/api/workspaces/{workspace}`, `/api/workspaces/{workspace}/switch`, `/api/workspaces/{workspace}/credentials`
-  - `/api/projects`, `/api/projects/{project}/lists`, `/api/tasks`, `/api/dashboard`, `/api/notifications`
+  - `/api/projects`, `/api/projects/{project}/lists`, `/api/tasks`, `/api/saved-views`, `/api/dashboard`, `/api/reports`, `/api/notifications`
 
 ### Running Backend Tests
 

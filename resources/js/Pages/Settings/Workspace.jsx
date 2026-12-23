@@ -23,6 +23,10 @@ export default function Workspace({
   const [tab, setTab] = useState('members');
   const [transferUserId, setTransferUserId] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [editingStatusId, setEditingStatusId] = useState(null);
+  const [editingStatusName, setEditingStatusName] = useState('');
+  const [editingStatusColor, setEditingStatusColor] = useState('#5b4ee4');
+  const [editingStatusCompleted, setEditingStatusCompleted] = useState(false);
 
   const wsForm = useForm({
     name: workspaceDetails.name || '',
@@ -391,9 +395,37 @@ export default function Workspace({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {roles.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-[#111625]">
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">{r.name}</h3>
-                    <span className="text-xs text-slate-400">{r.permissions.length} permissions</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs text-slate-400">{r.permissions.length} permissions</span>
+                      {canManageSettings && !r.is_default && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              roleForm.setData({
+                                name: r.name,
+                                permissions: r.permissions || [],
+                              })
+                            }
+                            className="text-xs font-semibold text-[#5b4ee4] hover:underline"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              confirm(`Delete role "${r.name}"? Assigned members will be moved to Member.`) &&
+                              router.delete(`/workspaces/${workspaceDetails.id}/roles/${r.id}`)
+                            }
+                            className="text-xs font-semibold text-rose-500 hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {r.permissions.slice(0, 8).map((p) => (
@@ -457,24 +489,95 @@ export default function Workspace({
 
             <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:divide-slate-800 dark:border-slate-800 dark:bg-[#111625]">
               {statuses.map((s) => (
-                <div key={s.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <div className="flex items-center gap-2.5">
-                    <span className="h-3 w-3 rounded-[3px]" style={{ backgroundColor: s.color }} />
-                    <span className="font-semibold text-slate-900 dark:text-white">{s.name}</span>
-                    {s.is_completed && (
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        Completed
-                      </span>
-                    )}
-                  </div>
-                  {canManageSettings && !s.is_default && (
-                    <button
-                      type="button"
-                      onClick={() => router.delete(`/workspaces/${workspaceDetails.id}/statuses/${s.id}`)}
-                      className="text-xs font-semibold text-rose-500 hover:underline"
+                <div key={s.id} className="py-2.5 text-sm">
+                  {editingStatusId === s.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        router.put(
+                          `/workspaces/${workspaceDetails.id}/statuses/${s.id}`,
+                          {
+                            name: editingStatusName,
+                            color: editingStatusColor,
+                            is_completed: editingStatusCompleted,
+                          },
+                          { onSuccess: () => setEditingStatusId(null) }
+                        );
+                      }}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      Delete
-                    </button>
+                      <input
+                        type="text"
+                        required
+                        value={editingStatusName}
+                        onChange={(e) => setEditingStatusName(e.target.value)}
+                        className="h-8 flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 text-xs dark:border-slate-700 dark:text-white"
+                      />
+                      <input
+                        type="color"
+                        value={editingStatusColor}
+                        onChange={(e) => setEditingStatusColor(e.target.value)}
+                        className="h-8 w-12 rounded-lg border border-slate-300 p-0.5 dark:border-slate-700"
+                      />
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={editingStatusCompleted}
+                          onChange={(e) => setEditingStatusCompleted(e.target.checked)}
+                        />
+                        Completed
+                      </label>
+                      <button type="submit" className="rounded-lg bg-[#5b4ee4] px-3 py-1 text-xs font-semibold text-white">
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingStatusId(null)}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs dark:border-slate-700"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-3 w-3 rounded-[3px]" style={{ backgroundColor: s.color }} />
+                        <span className="font-semibold text-slate-900 dark:text-white">{s.name}</span>
+                        {s.is_completed && (
+                          <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            Completed
+                          </span>
+                        )}
+                      </div>
+                      {canManageSettings && (
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingStatusId(s.id);
+                              setEditingStatusName(s.name);
+                              setEditingStatusColor(s.color || '#5b4ee4');
+                              setEditingStatusCompleted(Boolean(s.is_completed));
+                            }}
+                            className="text-xs font-semibold text-[#5b4ee4] hover:underline"
+                          >
+                            Edit
+                          </button>
+                          {!s.is_default && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                confirm(`Delete status "${s.name}"? Tasks using it will move to the default status.`) &&
+                                router.delete(`/workspaces/${workspaceDetails.id}/statuses/${s.id}`)
+                              }
+                              className="text-xs font-semibold text-rose-500 hover:underline"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}

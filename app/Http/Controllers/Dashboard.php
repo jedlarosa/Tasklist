@@ -82,7 +82,7 @@ class Dashboard extends Controller
             ->pluck('count', 'priority');
 
         $upcomingDeadlines = (clone $baseQuery)
-            ->with(['status', 'project:id,name,color', 'assignees:id,name,username,profile_picture'])
+            ->with(['status', 'project:id,workspace_id,owner_id,name,color', 'assignees:id,name,username,profile_picture'])
             ->whereNull('completed_at')
             ->whereNotNull('due_date')
             ->orderBy('due_date')
@@ -90,13 +90,13 @@ class Dashboard extends Controller
             ->get();
 
         $recentlyUpdated = (clone $baseQuery)
-            ->with(['status', 'project:id,name,color', 'assignees:id,name,username,profile_picture'])
+            ->with(['status', 'project:id,workspace_id,owner_id,name,color', 'assignees:id,name,username,profile_picture'])
             ->latest('updated_at')
             ->limit(6)
             ->get();
 
         $myAssignedTasks = (clone $baseQuery)
-            ->with(['status', 'project:id,name,color', 'list:id,name'])
+            ->with(['status', 'project:id,workspace_id,owner_id,name,color', 'list:id,name'])
             ->whereHas('assignees', fn ($q) => $q->where('users.id', $user->id))
             ->whereNull('completed_at')
             ->orderBy('due_date')

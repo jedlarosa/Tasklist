@@ -23,7 +23,7 @@ class TaskTimeController extends Controller
     {
         $entry = TaskTimeEntry::with([
             'user:id,name,username,profile_picture',
-            'task.project:id,name,color',
+            'task.project:id,workspace_id,owner_id,name,color',
             'task.list:id,name',
             'task.status:id,name,color',
             'screenshots' => fn ($q) => $q->with('user:id,name,username')->latest('captured_at')->limit(12),
@@ -85,7 +85,7 @@ class TaskTimeController extends Controller
 
         $entry->load([
             'user:id,name,username,profile_picture',
-            'task.project:id,name,color',
+            'task.project:id,workspace_id,owner_id,name,color',
             'task.list:id,name',
             'task.status:id,name,color',
             'screenshots',
@@ -127,7 +127,7 @@ class TaskTimeController extends Controller
             $logger->logTask($task, $user, 'time_logged', 'Tracked '.$this->formatSeconds($elapsed).' via timer');
         }
 
-        $entry->load(['user:id,name,username,profile_picture', 'task.project:id,name,color', 'task.list:id,name', 'task.status:id,name,color', 'screenshots']);
+        $entry->load(['user:id,name,username,profile_picture', 'task.project:id,workspace_id,owner_id,name,color', 'task.list:id,name', 'task.status:id,name,color', 'screenshots']);
 
         return response()->json([
             'data' => (new TaskTimeEntryResource($entry))->resolve($request),

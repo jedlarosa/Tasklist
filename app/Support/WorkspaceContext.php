@@ -33,14 +33,6 @@ class WorkspaceContext
 
     public static function permissionsFor(User $user, Workspace $workspace): array
     {
-        $service = app(PermissionService::class);
-        $allowed = [];
-        foreach (PermissionService::ALL_PERMISSIONS as $perm) {
-            if ($service->hasWorkspacePermission($user, $workspace, $perm)) {
-                $allowed[] = $perm;
-            }
-        }
-
-        return $allowed;
+        return app(PermissionService::class)->workspacePermissionsFor($user, $workspace);
     }
 }

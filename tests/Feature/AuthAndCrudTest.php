@@ -58,15 +58,18 @@ test('the dashboard renders for authenticated users', function () {
         ->assertInertia(fn (Assert $page) => $page->component('Dashboard'));
 });
 
-test('the users index lists users through inertia', function () {
+test('the users index lists users through inertia for platform admins and blocks non-admins', function () {
     User::factory()->count(3)->create();
 
-    $this->actingAs(User::factory()->create())
+    $regularUser = User::factory()->create(['role' => 'user']);
+    $this->actingAs($regularUser)->get('/users')->assertForbidden();
+
+    $this->actingAs(User::factory()->create(['role' => 'admin']))
         ->get('/users')
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Users/Index')
-            ->has('users.data', 4)
+            ->has('users.data', 5)
         );
 });
 

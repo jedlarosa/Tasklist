@@ -44,14 +44,14 @@ class ErrorBoundary extends Component {
 createInertiaApp({
   title: (title) => (title ? `${title} | ${appName}` : appName),
   resolve: (name) => {
-    const pages = import.meta.glob('./Pages/**/*.jsx', { eager: true });
-    const page = pages[`./Pages/${name}.jsx`];
+    const pages = import.meta.glob('./Pages/**/*.jsx');
+    const loader = pages[`./Pages/${name}.jsx`];
 
-    if (!page) {
+    if (!loader) {
       throw new Error(`Inertia page not found: ${name}`);
     }
 
-    return page;
+    return loader();
   },
   setup({ el, App, props }) {
     createRoot(el).render(

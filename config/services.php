@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'notifications' => [
+        'queue_mail' => (bool) env('QUEUE_TASK_MAIL', false),
+    ],
+
 ];

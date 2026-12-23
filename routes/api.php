@@ -10,17 +10,22 @@ use App\Http\Controllers\Api\WorkspaceController;
 use App\Http\Controllers\Api\WorkspaceCredentialController;
 use App\Http\Controllers\Dashboard;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 });
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
+        Route::put('/profile', [AuthController::class, 'updateProfile']);
+        Route::put('/password', [AuthController::class, 'updatePassword']);
     });
 
     // Workspaces
@@ -88,10 +93,14 @@ Route::middleware('auth:sanctum')->group(function () {
     // Tags & Saved Views
     Route::get('/tags', [TagController::class, 'index']);
     Route::post('/tags', [TagController::class, 'store']);
+    Route::get('/saved-views', [TaskController::class, 'indexSavedViews']);
     Route::post('/saved-views', [TaskController::class, 'storeSavedView']);
+    Route::put('/saved-views/{savedView}', [TaskController::class, 'updateSavedView']);
+    Route::delete('/saved-views/{savedView}', [TaskController::class, 'destroySavedView']);
 
-    // Dashboard & Notifications
+    // Dashboard, Reports & Notifications
     Route::get('/dashboard', [Dashboard::class, 'apiIndex']);
+    Route::get('/reports', [ReportController::class, 'apiIndex']);
     Route::get('/notifications', [NotificationController::class, 'apiIndex']);
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);

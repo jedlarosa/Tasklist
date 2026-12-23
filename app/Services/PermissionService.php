@@ -13,6 +13,34 @@ use Spatie\Permission\PermissionRegistrar;
 
 class PermissionService
 {
+    /** @var array<string, mixed> */
+    private array $requestMemo = [];
+
+    private ?int $memoRequestObjectId = null;
+
+    private function getMemo(string $key, callable $resolver): mixed
+    {
+        $req = request();
+        $reqId = is_object($req) ? spl_object_id($req) : 0;
+
+        if ($this->memoRequestObjectId !== $reqId) {
+            $this->requestMemo = [];
+            $this->memoRequestObjectId = $reqId;
+        }
+
+        if (! array_key_exists($key, $this->requestMemo)) {
+            $this->requestMemo[$key] = $resolver();
+        }
+
+        return $this->requestMemo[$key];
+    }
+
+    public function flushMemo(): void
+    {
+        $this->requestMemo = [];
+        $this->memoRequestObjectId = null;
+    }
+
     public const ALL_PERMISSIONS = [
         // Workspace
         'view_workspace',
@@ -203,55 +231,82 @@ class PermissionService
 
     public function isWorkspaceMember(User $user, int $workspaceId): bool
     {
-        return WorkspaceMember::where('workspace_id', $workspaceId)
-            ->where('user_id', $user->id)
+        return $this->workspaceMemberFor($user, $workspaceId) !== null;
+    }
+
+    public function isValidWorkspaceRole(Workspace $workspace, string $roleName): bool
+    {
+        if (array_key_exists($roleName, self::DEFAULT_ROLE_PERMISSIONS)) {
+            return true;
+        }
+
+        return Role::where('workspace_id', $workspace->id)
+            ->where('guard_name', 'web')
+            ->where('name', $roleName)
             ->exists();
+    }
+
+    public function workspacePermissionsFor(User $user, Workspace $workspace): array
+    {
+        return $this->getMemo("ws_perms:{$user->id}:{$workspace->id}", function () use ($user, $workspace) {
+            $member = $this->workspaceMemberFor($user, $workspace->id);
+            if (! $member) {
+                return [];
+            }
+
+            if ($member->role_name === 'Owner' || $workspace->owner_id === $user->id) {
+                return self::ALL_PERMISSIONS;
+            }
+
+            $registrar = app(PermissionRegistrar::class);
+            $previousTeamId = $registrar->getPermissionsTeamId();
+            $registrar->setPermissionsTeamId($workspace->id);
+
+            try {
+                $user->unsetRelation('roles')->unsetRelation('permissions');
+                $perms = $user->getAllPermissions()->pluck('name')->all();
+
+                return array_values(array_intersect(self::ALL_PERMISSIONS, $perms));
+            } catch (\Throwable) {
+                return self::DEFAULT_ROLE_PERMISSIONS[$member->role_name] ?? [];
+            } finally {
+                $registrar->setPermissionsTeamId($previousTeamId);
+            }
+        });
+    }
+
+    private function workspaceMemberFor(User $user, int $workspaceId): ?WorkspaceMember
+    {
+        return $this->getMemo("ws_member:{$user->id}:{$workspaceId}", fn () => WorkspaceMember::where('workspace_id', $workspaceId)
+            ->where('user_id', $user->id)
+            ->first());
+    }
+
+    private function projectMemberFor(Project $project, User $user): ?ProjectMember
+    {
+        return $this->getMemo("proj_member:{$project->id}:{$user->id}", fn () => ProjectMember::where('project_id', $project->id)
+            ->where('user_id', $user->id)
+            ->first());
     }
 
     public function hasWorkspacePermission(User $user, Workspace $workspace, string $permission): bool
     {
-        $member = WorkspaceMember::where('workspace_id', $workspace->id)
-            ->where('user_id', $user->id)
-            ->first();
-
-        if (! $member) {
-            return false;
-        }
-
-        if ($member->role_name === 'Owner' || $workspace->owner_id === $user->id) {
-            return true;
-        }
-
-        $registrar = app(PermissionRegistrar::class);
-        $previousTeamId = $registrar->getPermissionsTeamId();
-        $registrar->setPermissionsTeamId($workspace->id);
-
-        try {
-            return $user->hasPermissionTo($permission, 'web');
-        } catch (\Throwable) {
-            return in_array($permission, self::DEFAULT_ROLE_PERMISSIONS[$member->role_name] ?? [], true);
-        } finally {
-            $registrar->setPermissionsTeamId($previousTeamId);
-        }
+        return in_array($permission, $this->workspacePermissionsFor($user, $workspace), true);
     }
 
     public function hasProjectPermission(User $user, Project $project, string $permission): bool
     {
-        $workspaceMember = WorkspaceMember::where('workspace_id', $project->workspace_id)
-            ->where('user_id', $user->id)
-            ->first();
+        $workspaceMember = $this->workspaceMemberFor($user, (int) $project->workspace_id);
 
         if (! $workspaceMember) {
             return false;
         }
 
-        if ($workspaceMember->role_name === 'Owner' || $workspaceMember->role_name === 'Admin' || $project->owner_id === $user->id) {
+        if ($workspaceMember->role_name === 'Owner' || $workspaceMember->role_name === 'Admin' || (int) $project->owner_id === (int) $user->id) {
             return true;
         }
 
-        $projectMember = ProjectMember::where('project_id', $project->id)
-            ->where('user_id', $user->id)
-            ->first();
+        $projectMember = $this->projectMemberFor($project, $user);
 
         if (! $projectMember) {
             return false;
@@ -272,24 +327,24 @@ class PermissionService
 
     public function accessibleProjectIds(User $user, int $workspaceId): array
     {
-        $workspaceMember = WorkspaceMember::where('workspace_id', $workspaceId)
-            ->where('user_id', $user->id)
-            ->first();
+        return $this->getMemo("accessible_projects:{$user->id}:{$workspaceId}", function () use ($user, $workspaceId) {
+            $workspaceMember = $this->workspaceMemberFor($user, $workspaceId);
 
-        if (! $workspaceMember) {
-            return [];
-        }
+            if (! $workspaceMember) {
+                return [];
+            }
 
-        if (in_array($workspaceMember->role_name, ['Owner', 'Admin'], true)) {
-            return Project::where('workspace_id', $workspaceId)->pluck('id')->all();
-        }
+            if (in_array($workspaceMember->role_name, ['Owner', 'Admin'], true)) {
+                return Project::where('workspace_id', $workspaceId)->pluck('id')->all();
+            }
 
-        return Project::where('workspace_id', $workspaceId)
-            ->where(function ($query) use ($user) {
-                $query->where('owner_id', $user->id)
-                    ->orWhereHas('projectMembers', fn ($q) => $q->where('user_id', $user->id));
-            })
-            ->pluck('id')
-            ->all();
+            return Project::where('workspace_id', $workspaceId)
+                ->where(function ($query) use ($user) {
+                    $query->where('owner_id', $user->id)
+                        ->orWhereHas('projectMembers', fn ($q) => $q->where('user_id', $user->id));
+                })
+                ->pluck('id')
+                ->all();
+        });
     }
 }

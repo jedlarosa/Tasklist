@@ -82,7 +82,7 @@ class ProjectController extends Controller
 
         $tasks = Task::with([
             'status',
-            'project:id,name,color',
+            'project:id,workspace_id,owner_id,name,color',
             'list:id,name',
             'creator:id,name,username,profile_picture',
             'assignees:id,name,username,profile_picture',
@@ -225,6 +225,97 @@ class ProjectController extends Controller
         $project->delete();
 
         return redirect()->route('projects.index')->with('success', 'Project deleted.');
+    }
+
+    public function duplicate(Request $request, Project $project, ActivityLogger $logger): RedirectResponse
+    {
+        Gate::authorize('view', $project);
+        $workspace = $project->workspace;
+        Gate::authorize('create', [Project::class, $workspace]);
+
+        $copy = DB::transaction(function () use ($project, $request) {
+            $copy = Project::create([
+                'workspace_id' => $project->workspace_id,
+                'owner_id' => $request->user()->id,
+                'name' => $project->name.' (Copy)',
+                'description' => $project->description,
+                'icon' => $project->icon,
+                'color' => $project->color,
+                'status' => 'active',
+                'start_date' => $project->start_date,
+                'due_date' => $project->due_date,
+                'is_archived' => false,
+            ]);
+
+            ProjectMember::create([
+                'project_id' => $copy->id,
+                'user_id' => $request->user()->id,
+                'role' => 'admin',
+            ]);
+
+            foreach ($project->projectMembers()->where('user_id', '!=', $request->user()->id)->get() as $member) {
+                ProjectMember::create([
+                    'project_id' => $copy->id,
+                    'user_id' => $member->user_id,
+                    'role' => $member->role,
+                    'permission_overrides' => $member->permission_overrides,
+                ]);
+            }
+
+            $lists = $project->lists()->where('is_archived', false)->orderBy('position')->get();
+            if ($lists->isEmpty()) {
+                TaskList::create([
+                    'workspace_id' => $copy->workspace_id,
+                    'project_id' => $copy->id,
+                    'name' => 'General',
+                    'position' => 0,
+                ]);
+            } else {
+                foreach ($lists as $idx => $list) {
+                    TaskList::create([
+                        'workspace_id' => $copy->workspace_id,
+                        'project_id' => $copy->id,
+                        'name' => $list->name,
+                        'description' => $list->description,
+                        'color' => $list->color,
+                        'position' => $idx,
+                    ]);
+                }
+            }
+
+            return $copy;
+        });
+
+        $logger->log(
+            $copy->workspace_id,
+            $copy->id,
+            null,
+            $request->user(),
+            'project_created',
+            "Duplicated project from {$project->name}"
+        );
+
+        return redirect()->route('projects.show', $copy->id)->with('success', "Duplicated \"{$project->name}\".");
+    }
+
+    public function reorderLists(Request $request, Project $project): RedirectResponse
+    {
+        Gate::authorize('update', $project);
+
+        $validated = $request->validate([
+            'list_ids' => ['required', 'array', 'min:1'],
+            'list_ids.*' => ['integer', 'exists:task_lists,id'],
+        ]);
+
+        DB::transaction(function () use ($project, $validated) {
+            foreach (array_values($validated['list_ids']) as $pos => $listId) {
+                TaskList::where('project_id', $project->id)
+                    ->where('id', $listId)
+                    ->update(['position' => $pos]);
+            }
+        });
+
+        return back()->with('success', 'List order updated.');
     }
 
     public function storeTemplate(Request $request, Project $project): RedirectResponse

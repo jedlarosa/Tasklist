@@ -143,8 +143,12 @@ class UserController extends Controller
     /**
      * Remove the given user.
      */
-    public function destroy(User $user): RedirectResponse
+    public function destroy(Request $request, User $user): RedirectResponse
     {
+        if ((int) $request->user()?->id === (int) $user->id) {
+            return back()->with('error', 'You cannot delete your own active administrator account.');
+        }
+
         if ($user->profile_picture) {
             Storage::disk('public')->delete($user->profile_picture);
         }

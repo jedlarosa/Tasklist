@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
 
@@ -982,4 +983,230 @@ test('system dashboard displays live notifications and recent task activity', fu
         ->getJson('/api/dashboard')
         ->assertOk()
         ->assertJsonPath('data.unreadNotificationsCount', 1);
+});
+
+test('saved view isolation, custom role cleanup, status fallback migration, project duplication, and list reorder work', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'opsowner']);
+    $member = User::factory()->create(['username' => 'opsmember']);
+    $outsider = User::factory()->create(['username' => 'opsoutsider']);
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Ops WS']);
+    $wsService->addMember($ws, $member, 'Member');
+    $outsiderWs = $wsService->createWorkspace($outsider, ['name' => 'Outsider WS']);
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Main Site']);
+    $outsiderProject = Project::create(['workspace_id' => $outsiderWs->id, 'owner_id' => $outsider->id, 'name' => 'Other Site']);
+    $listOne = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'List A', 'position' => 0]);
+    $listTwo = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'List B', 'position' => 1]);
+
+    // SavedView blocks cross-workspace project_id
+    $this->actingAs($owner)->postJson('/api/saved-views', [
+        'name' => 'Invalid View',
+        'project_id' => $outsiderProject->id,
+        'view_type' => 'list',
+    ])->assertNotFound();
+
+    // Valid SavedView update & delete
+    $sv = $this->actingAs($owner)->postJson('/api/saved-views', [
+        'name' => 'My Sprint',
+        'project_id' => $project->id,
+        'view_type' => 'list',
+        'is_shared' => false,
+    ])->assertCreated();
+
+    $svId = $sv->json('data.id');
+    $this->actingAs($member)->deleteJson("/api/saved-views/{$svId}")->assertForbidden();
+    $this->actingAs($owner)->putJson("/api/saved-views/{$svId}", ['name' => 'Renamed Sprint', 'is_shared' => true])->assertOk();
+    $this->actingAs($owner)->deleteJson("/api/saved-views/{$svId}")->assertOk();
+
+    // Invalid role name rejected on invite
+    $this->actingAs($owner)->post("/workspaces/{$ws->id}/invite", [
+        'email' => 'nobody@example.com',
+        'role_name' => 'NonExistentRole',
+    ])->assertSessionHasErrors('role_name');
+
+    // Create custom role, assign, then delete custom role -> reassigns member to Member
+    $this->actingAs($owner)->post("/workspaces/{$ws->id}/roles", [
+        'name' => 'Contractor',
+        'permissions' => ['view_workspace', 'view_projects', 'view_tasks'],
+    ])->assertSessionHas('success');
+
+    $this->actingAs($owner)->put("/workspaces/{$ws->id}/members/{$member->id}", [
+        'role_name' => 'Contractor',
+    ])->assertSessionHas('success');
+
+    $role = Role::where('workspace_id', $ws->id)->where('name', 'Contractor')->firstOrFail();
+    $this->actingAs($owner)->delete("/workspaces/{$ws->id}/roles/{$role->id}")->assertSessionHas('success');
+
+    $this->assertDatabaseHas('workspace_members', [
+        'workspace_id' => $ws->id,
+        'user_id' => $member->id,
+        'role_name' => 'Member',
+    ]);
+
+    // Deleting a custom status migrates tasks to default status instead of null
+    $this->actingAs($owner)->post("/workspaces/{$ws->id}/statuses", [
+        'name' => 'Temp Staging',
+        'color' => '#9333ea',
+        'is_completed' => false,
+    ])->assertSessionHas('success');
+
+    $tempStatus = $ws->statuses()->where('name', 'Temp Staging')->firstOrFail();
+    $defaultStatus = $ws->statuses()->where('is_default', true)->firstOrFail();
+
+    $task = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $listOne->id,
+        'status_id' => $tempStatus->id,
+        'creator_id' => $owner->id,
+        'title' => 'Migrate Status Task',
+    ]);
+
+    $this->actingAs($owner)->delete("/workspaces/{$ws->id}/statuses/{$tempStatus->id}")->assertSessionHas('success');
+    expect($task->fresh()->status_id)->toBe($defaultStatus->id);
+
+    // List reorder & project duplication
+    $this->actingAs($owner)->post("/projects/{$project->id}/lists/reorder", [
+        'list_ids' => [$listTwo->id, $listOne->id],
+    ])->assertSessionHas('success');
+    expect($listTwo->fresh()->position)->toBe(0);
+    expect($listOne->fresh()->position)->toBe(1);
+
+    $dupRes = $this->actingAs($owner)->post("/projects/{$project->id}/duplicate");
+    $dupRes->assertRedirect();
+    $this->assertDatabaseHas('projects', ['workspace_id' => $ws->id, 'name' => 'Main Site (Copy)']);
+});
+
+test('automations send deduplicated due and overdue alerts and close stale timers', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'autoowner']);
+    $assignee = User::factory()->create(['username' => 'autoassignee']);
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Auto WS']);
+    $wsService->addMember($ws, $assignee, 'Member');
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Auto Proj']);
+    ProjectMember::create(['project_id' => $project->id, 'user_id' => $assignee->id, 'role' => 'member']);
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Sprint']);
+    $todo = $ws->statuses()->where('slug', 'to-do')->firstOrFail();
+
+    $overdueTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $todo->id,
+        'creator_id' => $owner->id,
+        'title' => 'Overdue Deliverable',
+        'due_date' => now()->subDays(2)->toDateString(),
+    ]);
+    $overdueTask->assignees()->attach($assignee->id);
+
+    $dueSoonTask = Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $todo->id,
+        'creator_id' => $owner->id,
+        'title' => 'Tomorrow Deliverable',
+        'due_date' => now()->addDay()->toDateString(),
+    ]);
+    $dueSoonTask->assignees()->attach($assignee->id);
+
+    $staleEntry = TaskTimeEntry::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_id' => $overdueTask->id,
+        'user_id' => $assignee->id,
+        'mode' => 'timer',
+        'started_at' => now()->subHours(15),
+        'duration_seconds' => 0,
+        'is_running' => true,
+    ]);
+
+    $this->artisan('tasks:process-automations')->assertSuccessful();
+
+    // Notifications created for assignee & owner without duplicates on immediate re-run
+    expect($assignee->fresh()->notifications()->count())->toBe(2);
+    expect($staleEntry->fresh()->is_running)->toBeFalse();
+    expect($staleEntry->fresh()->duration_seconds)->toBe(12 * 3600);
+
+    $this->artisan('tasks:process-automations')->assertSuccessful();
+    expect($assignee->fresh()->notifications()->count())->toBe(2);
+});
+
+test('reports page, api endpoint, csv export, and mobile auth password reset work with permissions', function () {
+    $wsService = app(WorkspaceService::class);
+    $owner = User::factory()->create(['username' => 'repowner', 'email' => 'repowner@example.com']);
+    $member = User::factory()->create(['username' => 'repmember', 'email' => 'repmember@example.com']);
+
+    $ws = $wsService->createWorkspace($owner, ['name' => 'Reports WS']);
+    $wsService->addMember($ws, $member, 'Member');
+
+    $project = Project::create(['workspace_id' => $ws->id, 'owner_id' => $owner->id, 'name' => 'Analytics']);
+    $list = TaskList::create(['workspace_id' => $ws->id, 'project_id' => $project->id, 'name' => 'Metrics']);
+    $todo = $ws->statuses()->where('slug', 'to-do')->firstOrFail();
+
+    Task::create([
+        'workspace_id' => $ws->id,
+        'project_id' => $project->id,
+        'task_list_id' => $list->id,
+        'status_id' => $todo->id,
+        'creator_id' => $owner->id,
+        'title' => '=Formula Safe Task',
+        'estimated_minutes' => 90,
+    ]);
+
+    // Member role lacks view_reports and export_reports by default
+    $this->actingAs($member)->withSession(['current_workspace_id' => $ws->id])->get('/reports')->assertForbidden();
+    $this->actingAs($member)->withSession(['current_workspace_id' => $ws->id])->get('/reports/export')->assertForbidden();
+
+    // Owner sees Inertia report, JSON report, and CSV export
+    $this->actingAs($owner)
+        ->withSession(['current_workspace_id' => $ws->id])
+        ->get('/reports')
+        ->assertOk()
+        ->assertInertia(fn (Assert $p) => $p
+            ->component('Reports/Index')
+            ->where('summary.total_tasks', 1)
+            ->where('canExport', true)
+        );
+
+    $this->actingAs($owner)
+        ->withSession(['current_workspace_id' => $ws->id])
+        ->getJson('/api/reports')
+        ->assertOk()
+        ->assertJsonPath('data.summary.estimated_minutes', 90);
+
+    $csvRes = $this->actingAs($owner)
+        ->withSession(['current_workspace_id' => $ws->id])
+        ->get('/reports/export')
+        ->assertOk();
+    expect($csvRes->streamedContent())->toContain("'=Formula Safe Task");
+
+    // Mobile/Sanctum API profile update & password reset
+    Auth::forgetGuards();
+    $token = $member->createToken('mobile')->plainTextToken;
+    $this->withToken($token)
+        ->putJson('/api/auth/profile', [
+            'name' => 'Updated Member',
+            'username' => 'repmember2',
+            'email' => 'repmember@example.com',
+        ])
+        ->assertOk()
+        ->assertJsonPath('user.username', 'repmember2');
+
+    $resetToken = Password::createToken($member);
+    $this->postJson('/api/auth/reset-password', [
+        'token' => $resetToken,
+        'email' => 'repmember@example.com',
+        'password' => 'newpass1234',
+        'password_confirmation' => 'newpass1234',
+    ])->assertOk();
+
+    $this->postJson('/api/auth/login', [
+        'username' => 'repmember2',
+        'password' => 'newpass1234',
+    ])->assertOk();
 });

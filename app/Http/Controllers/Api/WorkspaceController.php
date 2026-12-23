@@ -11,6 +11,7 @@ use App\Services\WorkspaceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class WorkspaceController extends Controller
 {
@@ -137,7 +138,8 @@ class WorkspaceController extends Controller
     public function addMember(
         Request $request,
         Workspace $workspace,
-        WorkspaceService $workspaceService
+        WorkspaceService $workspaceService,
+        PermissionService $permissionService
     ): JsonResponse {
         Gate::authorize('manageMembers', $workspace);
 
@@ -148,6 +150,12 @@ class WorkspaceController extends Controller
 
         if ($validated['role_name'] === 'Owner') {
             return response()->json(['message' => 'Cannot assign Owner directly.'], 422);
+        }
+
+        if (! $permissionService->isValidWorkspaceRole($workspace, $validated['role_name'])) {
+            throw ValidationException::withMessages([
+                'role_name' => ['The selected workspace role does not exist.'],
+            ]);
         }
 
         $target = User::findOrFail($validated['user_id']);
@@ -170,6 +178,12 @@ class WorkspaceController extends Controller
 
         if ($workspace->owner_id === $user->id && $validated['role_name'] !== 'Owner') {
             return response()->json(['message' => 'Cannot demote workspace owner.'], 422);
+        }
+
+        if (! $permissionService->isValidWorkspaceRole($workspace, $validated['role_name'])) {
+            throw ValidationException::withMessages([
+                'role_name' => ['The selected workspace role does not exist.'],
+            ]);
         }
 
         $member = WorkspaceMember::where('workspace_id', $workspace->id)

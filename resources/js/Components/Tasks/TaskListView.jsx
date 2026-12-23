@@ -241,6 +241,7 @@ export default function TaskListView({
                       <th className="w-28 px-2 py-2">Priority</th>
                       <th className="w-36 px-2 py-2">Status</th>
                       <th className="w-36 px-2 py-2">Tags</th>
+                      <th className="w-24 px-2 py-2">Created</th>
                       <th className="w-36 px-3 py-2">Project</th>
                     </tr>
                   </thead>
@@ -412,6 +413,10 @@ export default function TaskListView({
                               </div>
                             </td>
 
+                            <td className="px-2 py-2.5 text-[11px] text-slate-400">
+                              {task.created_at ? String(task.created_at).slice(0, 10) : '—'}
+                            </td>
+
                             <td className="px-3 py-2.5">
                               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                                 {task.project && (
@@ -446,7 +451,7 @@ export default function TaskListView({
                                 <td className="px-2 py-2 text-[11px] text-slate-400">{sub.due_date || '—'}</td>
                                 <td className="px-2 py-2 text-[11px] capitalize text-slate-500">{sub.priority}</td>
                                 <td className="px-2 py-2 text-[11px] text-slate-500">{sub.status?.name}</td>
-                                <td colSpan={2} />
+                                <td colSpan={3} />
                               </tr>
                             ))}
                         </Fragment>
@@ -457,7 +462,7 @@ export default function TaskListView({
                     {quickCreateListId && inlineGroupKey === group.key && (
                       <tr className="bg-indigo-50/40 dark:bg-indigo-500/5">
                         <td />
-                        <td colSpan={7} className="px-2 py-2">
+                        <td colSpan={8} className="px-2 py-2">
                           <form onSubmit={(e) => handleInlineCreate(e, group)} className="flex items-center gap-2">
                             <input
                               type="text"
@@ -488,7 +493,7 @@ export default function TaskListView({
 
                     {group.items.length === 0 && inlineGroupKey !== group.key && (
                       <tr>
-                        <td colSpan={8} className="px-6 py-4 text-center text-xs text-slate-400">
+                        <td colSpan={9} className="px-6 py-4 text-center text-xs text-slate-400">
                           No tasks in {group.label}
                         </td>
                       </tr>

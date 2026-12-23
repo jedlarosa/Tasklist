@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Task;
 use App\Models\TaskStatus;
 use App\Models\User;
 use App\Models\Workspace;
@@ -13,10 +14,12 @@ use App\Services\WorkspaceService;
 use App\Support\WorkspaceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Spatie\Permission\Models\Role;
@@ -217,7 +220,7 @@ class WorkspaceController extends Controller
         return back()->with('success', "Ownership transferred to {$newOwner->name}.");
     }
 
-    public function invite(Request $request, Workspace $workspace, WorkspaceService $workspaceService): RedirectResponse
+    public function invite(Request $request, Workspace $workspace, PermissionService $permissionService): RedirectResponse
     {
         Gate::authorize('manageMembers', $workspace);
 
@@ -228,6 +231,12 @@ class WorkspaceController extends Controller
 
         if ($validated['role_name'] === 'Owner') {
             return back()->with('error', 'Cannot invite a user directly as Owner.');
+        }
+
+        if (! $permissionService->isValidWorkspaceRole($workspace, $validated['role_name'])) {
+            throw ValidationException::withMessages([
+                'role_name' => 'The selected workspace role does not exist.',
+            ]);
         }
 
         $existingUser = User::where('email', $validated['email'])->first();
@@ -352,6 +361,12 @@ class WorkspaceController extends Controller
             'role_name' => ['required', 'string', 'max:60'],
         ]);
 
+        if (! $permissionService->isValidWorkspaceRole($workspace, $validated['role_name'])) {
+            throw ValidationException::withMessages([
+                'role_name' => 'The selected workspace role does not exist.',
+            ]);
+        }
+
         if ($workspace->owner_id === $user->id && $validated['role_name'] !== 'Owner') {
             return back()->with('error', 'Transfer ownership before changing the owner role.');
         }
@@ -425,6 +440,45 @@ class WorkspaceController extends Controller
         return back()->with('success', "Role \"{$validated['name']}\" saved.");
     }
 
+    public function destroyRole(
+        Request $request,
+        Workspace $workspace,
+        Role $role,
+        PermissionService $permissionService
+    ): RedirectResponse {
+        Gate::authorize('manageSettings', $workspace);
+        abort_if((int) $role->workspace_id !== (int) $workspace->id, 404);
+
+        if (array_key_exists($role->name, PermissionService::DEFAULT_ROLE_PERMISSIONS)) {
+            return back()->with('error', 'Default workspace roles cannot be deleted.');
+        }
+
+        DB::transaction(function () use ($workspace, $role, $permissionService) {
+            $affectedMembers = WorkspaceMember::with('user')
+                ->where('workspace_id', $workspace->id)
+                ->where('role_name', $role->name)
+                ->get();
+
+            foreach ($affectedMembers as $member) {
+                $member->update(['role_name' => 'Member']);
+                if ($member->user) {
+                    $permissionService->assignWorkspaceRole($member->user, $workspace, 'Member');
+                }
+            }
+
+            $registrar = app(PermissionRegistrar::class);
+            $previous = $registrar->getPermissionsTeamId();
+            $registrar->setPermissionsTeamId($workspace->id);
+            try {
+                $role->delete();
+            } finally {
+                $registrar->setPermissionsTeamId($previous);
+            }
+        });
+
+        return back()->with('success', "Role \"{$role->name}\" deleted; affected members reassigned to Member.");
+    }
+
     public function storeStatus(Request $request, Workspace $workspace): RedirectResponse
     {
         Gate::authorize('manageSettings', $workspace);
@@ -449,6 +503,22 @@ class WorkspaceController extends Controller
         return back()->with('success', 'Status added.');
     }
 
+    public function updateStatus(Request $request, Workspace $workspace, TaskStatus $status): RedirectResponse
+    {
+        Gate::authorize('manageSettings', $workspace);
+        abort_if($status->workspace_id !== $workspace->id, 404);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:60'],
+            'color' => ['required', 'string', 'max:20'],
+            'is_completed' => ['boolean'],
+        ]);
+
+        $status->update($validated);
+
+        return back()->with('success', 'Status updated.');
+    }
+
     public function deleteStatus(Request $request, Workspace $workspace, TaskStatus $status): RedirectResponse
     {
         Gate::authorize('manageSettings', $workspace);
@@ -458,7 +528,24 @@ class WorkspaceController extends Controller
             return back()->with('error', 'Cannot delete the default status.');
         }
 
-        $status->delete();
+        $fallbackStatus = TaskStatus::where('workspace_id', $workspace->id)
+            ->where('id', '!=', $status->id)
+            ->orderByDesc('is_default')
+            ->orderBy('position')
+            ->first();
+
+        DB::transaction(function () use ($workspace, $status, $fallbackStatus) {
+            if ($fallbackStatus) {
+                Task::where('workspace_id', $workspace->id)
+                    ->where('status_id', $status->id)
+                    ->update([
+                        'status_id' => $fallbackStatus->id,
+                        'completed_at' => $fallbackStatus->is_completed ? now() : null,
+                    ]);
+            }
+
+            $status->delete();
+        });
 
         return back()->with('success', 'Status deleted.');
     }

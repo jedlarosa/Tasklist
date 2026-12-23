@@ -898,6 +898,20 @@ export default function TaskDetailDrawer({
               <div className="space-y-5">
                 {/* Properties Grid */}
                 <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-[#131929]">
+                  {(task.project?.lists || []).length > 0 && (
+                    <div className="col-span-2">
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">List</label>
+                      <select
+                        value={task.task_list_id || ''}
+                        onChange={(e) => updateField({ task_list_id: Number(e.target.value) })}
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-transparent px-2 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      >
+                        {task.project.lists.map((l) => (
+                          <option key={l.id} value={l.id}>{l.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Priority</label>
                     <select

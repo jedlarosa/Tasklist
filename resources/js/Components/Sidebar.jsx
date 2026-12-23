@@ -49,6 +49,8 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
   const workspaces = workspace?.list || [];
   const permissions = workspace?.permissions || [];
   const canViewCredentials = Boolean(currentWorkspace && permissions.includes('view_workspace_credentials'));
+  const canViewReports = Boolean(currentWorkspace && permissions.includes('view_reports'));
+  const isPlatformAdmin = Boolean(props.auth?.user?.is_admin);
   const unreadCount = props.notifications?.unread_count || 0;
   const sidebarProjects = props.sidebar?.projects || [];
 
@@ -442,6 +444,20 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
                 <span className={sidebarToggle ? 'lg:hidden' : ''}>Credentials Vault</span>
               </Link>
             )}
+            {canViewReports && (
+              <Link
+                href="/reports"
+                onClick={() => onCloseMobile?.()}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  isActive('/reports')
+                    ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                <IconGrid className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className={sidebarToggle ? 'lg:hidden' : ''}>Reports</span>
+              </Link>
+            )}
             <Link
               href="/settings/workspace"
               onClick={() => onCloseMobile?.()}
@@ -454,18 +470,20 @@ export default function Sidebar({ sidebarToggle, onCloseMobile }) {
               <IconSettings className="h-4 w-4 shrink-0 text-slate-400" />
               <span className={sidebarToggle ? 'lg:hidden' : ''}>Workspace Settings</span>
             </Link>
-            <Link
-              href="/users"
-              onClick={() => onCloseMobile?.()}
-              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                isActive('/users')
-                  ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
-              }`}
-            >
-              <IconUsers className="h-4 w-4 shrink-0 text-slate-400" />
-              <span className={sidebarToggle ? 'lg:hidden' : ''}>Users &amp; Team</span>
-            </Link>
+            {isPlatformAdmin && (
+              <Link
+                href="/users"
+                onClick={() => onCloseMobile?.()}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  isActive('/users')
+                    ? 'bg-indigo-50 text-[#5b4ee4] dark:bg-indigo-500/15 dark:text-indigo-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                <IconUsers className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className={sidebarToggle ? 'lg:hidden' : ''}>Users &amp; Team</span>
+              </Link>
+            )}
           </div>
         </div>
       </aside>

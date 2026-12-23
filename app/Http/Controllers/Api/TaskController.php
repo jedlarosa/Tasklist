@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TaskResource;
+use App\Models\Project;
 use App\Models\SavedView;
 use App\Models\Tag;
 use App\Models\Task;
@@ -38,7 +39,7 @@ class TaskController extends Controller
 
         $query = Task::with([
             'status',
-            'project:id,name,color',
+            'project:id,workspace_id,owner_id,name,color',
             'list:id,name',
             'creator:id,name,username,profile_picture',
             'assignees:id,name,username,profile_picture',
@@ -64,6 +65,9 @@ class TaskController extends Controller
         }
         if ($priority = $request->query('priority')) {
             $query->where('priority', $priority);
+        }
+        if ($tagId = $request->integer('tag_id')) {
+            $query->whereHas('tags', fn ($q) => $q->where('tags.id', $tagId));
         }
         if ($assigneeId = $request->integer('assignee_id')) {
             $query->whereHas('assignees', fn ($q) => $q->where('users.id', $assigneeId));
@@ -188,7 +192,8 @@ class TaskController extends Controller
 
         $task->load([
             'status',
-            'project:id,name,color',
+            'project:id,workspace_id,owner_id,name,color',
+            'project.lists:id,project_id,name',
             'list:id,name',
             'creator:id,name,username,profile_picture',
             'assignees:id,name,username,profile_picture',
@@ -702,6 +707,23 @@ class TaskController extends Controller
         return response()->json(['message' => 'Attachment deleted.']);
     }
 
+    public function indexSavedViews(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        if (! $workspace) {
+            return response()->json(['data' => []]);
+        }
+
+        $views = SavedView::where('workspace_id', $workspace->id)
+            ->when($request->integer('project_id'), fn ($q, $pid) => $q->where(fn ($sub) => $sub->where('project_id', $pid)->orWhereNull('project_id')))
+            ->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('is_shared', true))
+            ->orderBy('name')
+            ->get();
+
+        return response()->json(['data' => $views]);
+    }
+
     public function storeSavedView(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -710,13 +732,18 @@ class TaskController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:80'],
-            'project_id' => ['nullable', 'exists:projects,id'],
+            'project_id' => ['nullable', 'integer', 'exists:projects,id'],
             'view_type' => ['required', 'in:list,kanban,calendar'],
             'filters' => ['nullable', 'array'],
             'sort' => ['nullable', 'array'],
             'group_by' => ['nullable', 'string', 'max:40'],
             'is_shared' => ['boolean'],
         ]);
+
+        if (! empty($validated['project_id'])) {
+            $project = Project::where('workspace_id', $workspace->id)->findOrFail($validated['project_id']);
+            Gate::authorize('view', $project);
+        }
 
         $view = SavedView::create([
             'workspace_id' => $workspace->id,
@@ -725,5 +752,44 @@ class TaskController extends Controller
         ]);
 
         return response()->json(['data' => $view], 201);
+    }
+
+    public function updateSavedView(Request $request, SavedView $savedView, PermissionService $permissionService): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace || $savedView->workspace_id !== $workspace->id, 404);
+        abort_unless(
+            $savedView->user_id === $user->id || $permissionService->hasWorkspacePermission($user, $workspace, 'manage_workspace_settings'),
+            403
+        );
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:80'],
+            'view_type' => ['sometimes', 'in:list,kanban,calendar'],
+            'filters' => ['nullable', 'array'],
+            'sort' => ['nullable', 'array'],
+            'group_by' => ['nullable', 'string', 'max:40'],
+            'is_shared' => ['sometimes', 'boolean'],
+        ]);
+
+        $savedView->update($validated);
+
+        return response()->json(['data' => $savedView]);
+    }
+
+    public function destroySavedView(Request $request, SavedView $savedView, PermissionService $permissionService): JsonResponse
+    {
+        $user = $request->user();
+        $workspace = WorkspaceContext::resolve($user);
+        abort_if(! $workspace || $savedView->workspace_id !== $workspace->id, 404);
+        abort_unless(
+            $savedView->user_id === $user->id || $permissionService->hasWorkspacePermission($user, $workspace, 'manage_workspace_settings'),
+            403
+        );
+
+        $savedView->delete();
+
+        return response()->json(['message' => 'Saved view deleted.']);
     }
 }

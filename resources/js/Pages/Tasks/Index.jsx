@@ -3,6 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import AuthenticatedLayout from '../../Layouts/AuthenticatedLayout';
 import FlashMessage from '../../Components/FlashMessage';
+import Modal from '../../Components/UI/Modal';
 import TaskListView from '../../Components/Tasks/TaskListView';
 import TaskKanbanView from '../../Components/Tasks/TaskKanbanView';
 import TaskCreateModal from '../../Components/Tasks/TaskCreateModal';
@@ -33,17 +34,29 @@ export default function Index({
   const [createDefaultStatus, setCreateDefaultStatus] = useState(null);
 
   const [search, setSearch] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   useEffect(() => {
     setSearch(initialSearch || '');
+    setDebouncedSearch(initialSearch || '');
   }, [initialSearch]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const [filterProject, setFilterProject] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterPriority, setFilterPriority] = useState('');
   const [filterAssignee, setFilterAssignee] = useState('');
+  const [filterTag, setFilterTag] = useState('');
   const [filterQuick, setFilterQuick] = useState('');
   const [groupBy, setGroupBy] = useState('status');
   const [sortBy, setSortBy] = useState('position');
+  const [selectedSavedViewId, setSelectedSavedViewId] = useState('');
+  const [saveViewModalOpen, setSaveViewModalOpen] = useState(false);
+  const [saveViewName, setSaveViewName] = useState('');
+  const [saveViewShared, setSaveViewShared] = useState(false);
+  const [savingView, setSavingView] = useState(false);
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -53,16 +66,17 @@ export default function Index({
       if (filterStatus && String(t.status_id) !== filterStatus) return false;
       if (filterPriority && t.priority !== filterPriority) return false;
       if (filterAssignee && !(t.assignees || []).some((a) => String(a.id) === filterAssignee)) return false;
+      if (filterTag && !(t.tags || []).some((tg) => String(tg.id) === filterTag)) return false;
       if (filterQuick === 'overdue' && (t.completed_at || !t.due_date || t.due_date >= todayStr)) return false;
       if (filterQuick === 'completed' && !t.completed_at) return false;
       if (filterQuick === 'unassigned' && (t.assignees || []).length > 0) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (debouncedSearch.trim()) {
+        const q = debouncedSearch.toLowerCase();
         if (!t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q)) return false;
       }
       return true;
     });
-  }, [tasks, filterProject, filterStatus, filterPriority, filterAssignee, filterQuick, search, todayStr]);
+  }, [tasks, filterProject, filterStatus, filterPriority, filterAssignee, filterTag, filterQuick, debouncedSearch, todayStr]);
 
   const handleTaskUpdated = (updated) => {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
@@ -80,16 +94,40 @@ export default function Index({
     router.reload({ only: ['tasks'], onSuccess: (page) => setTasks(page.props.tasks || []) });
   };
 
-  const saveCurrentView = async () => {
-    const name = prompt('Saved view name:');
-    if (!name?.trim()) return;
-    await axios.post('/api/saved-views', {
-      name: name.trim(),
-      view_type: viewMode,
-      filters: { project: filterProject, status: filterStatus, priority: filterPriority, assignee: filterAssignee, quick: filterQuick, search },
-      sort: { sortBy },
-      group_by: groupBy,
-    });
+  const saveCurrentView = async (e) => {
+    e.preventDefault();
+    if (!saveViewName.trim()) return;
+    setSavingView(true);
+    try {
+      await axios.post('/api/saved-views', {
+        name: saveViewName.trim(),
+        view_type: viewMode,
+        filters: {
+          project: filterProject,
+          status: filterStatus,
+          priority: filterPriority,
+          assignee: filterAssignee,
+          tag: filterTag,
+          quick: filterQuick,
+          search,
+        },
+        sort: { sortBy },
+        group_by: groupBy,
+        is_shared: saveViewShared,
+      });
+      setSaveViewName('');
+      setSaveViewShared(false);
+      setSaveViewModalOpen(false);
+      router.reload({ only: ['savedViews'] });
+    } finally {
+      setSavingView(false);
+    }
+  };
+
+  const deleteSavedView = async (id) => {
+    if (!id || !confirm('Delete this saved view?')) return;
+    await axios.delete(`/api/saved-views/${id}`);
+    setSelectedSavedViewId('');
     router.reload({ only: ['savedViews'] });
   };
 
@@ -100,6 +138,7 @@ export default function Index({
     setFilterStatus(f.status || '');
     setFilterPriority(f.priority || '');
     setFilterAssignee(f.assignee || '');
+    setFilterTag(f.tag || '');
     setFilterQuick(f.quick || '');
     setSearch(f.search || '');
     setGroupBy(view.group_by || 'status');
@@ -221,6 +260,18 @@ export default function Index({
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
             </select>
+            {tags.length > 0 && (
+              <select
+                value={filterTag}
+                onChange={(e) => setFilterTag(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="">Tag</option>
+                {tags.map((tg) => (
+                  <option key={tg.id} value={tg.id}>{tg.name}</option>
+                ))}
+              </select>
+            )}
             <select
               value={filterQuick}
               onChange={(e) => setFilterQuick(e.target.value)}
@@ -257,24 +308,38 @@ export default function Index({
             )}
 
             {savedViews.length > 0 && (
-              <select
-                onChange={(e) => {
-                  const v = savedViews.find((sv) => String(sv.id) === e.target.value);
-                  if (v) applySavedView(v);
-                }}
-                defaultValue=""
-                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="">Saved Views...</option>
-                {savedViews.map((sv) => (
-                  <option key={sv.id} value={sv.id}>{sv.name}</option>
-                ))}
-              </select>
+              <div className="inline-flex items-center gap-1">
+                <select
+                  value={selectedSavedViewId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedSavedViewId(id);
+                    const v = savedViews.find((sv) => String(sv.id) === id);
+                    if (v) applySavedView(v);
+                  }}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="">Saved Views...</option>
+                  {savedViews.map((sv) => (
+                    <option key={sv.id} value={sv.id}>{sv.name}</option>
+                  ))}
+                </select>
+                {selectedSavedViewId && (
+                  <button
+                    type="button"
+                    onClick={() => deleteSavedView(selectedSavedViewId)}
+                    className="h-8 rounded-lg border border-rose-200 px-2 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 dark:border-rose-500/30"
+                    title="Delete selected saved view"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             )}
 
             <button
               type="button"
-              onClick={saveCurrentView}
+              onClick={() => setSaveViewModalOpen(true)}
               className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
             >
               Save View
@@ -336,6 +401,48 @@ export default function Index({
         onTaskCreated={handleTaskCreated}
         onTaskDeleted={handleTaskDeleted}
       />
+
+      <Modal isOpen={saveViewModalOpen} onClose={() => setSaveViewModalOpen(false)} title="Save Current View">
+        <form onSubmit={saveCurrentView} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">View Name *</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={saveViewName}
+              onChange={(e) => setSaveViewName(e.target.value)}
+              placeholder="e.g. Overdue Urgent Tasks"
+              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={saveViewShared}
+              onChange={(e) => setSaveViewShared(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-[#5b4ee4]"
+            />
+            Share this view with workspace members
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSaveViewModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingView}
+              className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white"
+            >
+              {savingView ? 'Saving...' : 'Save View'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </AuthenticatedLayout>
   );
 }

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell,
+  CalendarDays,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -28,6 +29,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { formatHMS, formatShortDuration, useTimeTracker } from "@/context/TimeTrackerContext";
 import {
+  authApi,
   dashboardApi,
   getApiBaseUrl,
   notificationApi,
@@ -41,7 +43,7 @@ import CreateTaskModal from "./CreateTaskModal";
 import TaskSheet from "./TaskSheet";
 import WorkspacesView from "./WorkspacesView";
 
-type TabId = "home" | "my-tasks" | "projects" | "workspaces" | "inbox" | "settings";
+type TabId = "home" | "my-tasks" | "schedule" | "projects" | "workspaces" | "inbox" | "settings";
 type TaskViewMode = "list" | "board";
 
 const WS_STATUS_DOT: Record<string, string> = {
@@ -103,6 +105,18 @@ export default function TaskApp() {
   const [newListName, setNewListName] = useState("");
   const [serverUrlInput, setServerUrlInput] = useState(() => getApiBaseUrl());
   const [serverSavedMsg, setServerSavedMsg] = useState("");
+  const [profileName, setProfileName] = useState<string | null>(null);
+  const [profileUsername, setProfileUsername] = useState<string | null>(null);
+  const [profileEmail, setProfileEmail] = useState<string | null>(null);
+  const [profileSavedMsg, setProfileSavedMsg] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordSavedMsg, setPasswordSavedMsg] = useState("");
+
+  const effectiveProfileName = profileName ?? user?.name ?? "";
+  const effectiveProfileUsername = profileUsername ?? user?.username ?? "";
+  const effectiveProfileEmail = profileEmail ?? user?.email ?? "";
 
   const loadAll = useCallback(async () => {
     setLoadingData(true);
@@ -481,6 +495,7 @@ export default function TaskApp() {
               {[
                 { id: "home" as TabId, label: "Home", icon: Home },
                 { id: "my-tasks" as TabId, label: "My Tasks", icon: ListChecks },
+                { id: "schedule" as TabId, label: "Calendar", icon: CalendarDays },
                 { id: "inbox" as TabId, label: "Inbox", icon: Inbox, badge: unreadCount },
                 { id: "projects" as TabId, label: "Projects", icon: Folder },
                 { id: "workspaces" as TabId, label: "Workspaces", icon: Layers, badge: workspaceList.length || workspaces.length },
@@ -622,6 +637,7 @@ export default function TaskApp() {
             <h2 className="truncate text-sm font-bold text-slate-900 dark:text-white">
               {tab === "home" && (currentWorkspace?.name || "Home")}
               {tab === "my-tasks" && "My Tasks"}
+              {tab === "schedule" && "Calendar"}
               {tab === "inbox" && "Inbox"}
               {tab === "workspaces" && "Workspaces"}
               {tab === "projects" && (activeProject ? activeProject.name : "Projects")}
@@ -1153,6 +1169,74 @@ export default function TaskApp() {
             </div>
           )}
 
+          {tab === "schedule" && (() => {
+            const todayKey = new Date().toISOString().slice(0, 10);
+            const scheduled = tasks
+              .filter((t) => Boolean(t.due_date))
+              .sort((a, b) => (a.due_date || "").localeCompare(b.due_date || ""));
+            const groupedDates = scheduled.reduce<Record<string, Task[]>>((acc, t) => {
+              const key = t.due_date as string;
+              if (!acc[key]) acc[key] = [];
+              acc[key].push(t);
+              return acc;
+            }, {});
+            const entries = Object.entries(groupedDates);
+
+            return (
+              <div className="space-y-4">
+                {entries.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-[#111625]">
+                    No tasks have due dates yet.
+                  </div>
+                ) : (
+                  entries.map(([dateKey, items]) => {
+                    const isOverdueGroup = dateKey < todayKey;
+                    const isTodayGroup = dateKey === todayKey;
+                    return (
+                      <div
+                        key={dateKey}
+                        className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]"
+                      >
+                        <div className="mb-2.5 flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                            {dateKey}
+                            {isTodayGroup ? " • Today" : isOverdueGroup ? " • Past Due" : ""}
+                          </h3>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800">
+                            {items.length}
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {items.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setSelectedTaskId(t.id)}
+                              className="flex w-full items-center justify-between py-2 text-left text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className={`truncate font-semibold ${t.completed_at ? "line-through text-slate-400" : ""}`}>
+                                  {t.title}
+                                </p>
+                                <p className="text-[11px] text-slate-400">{t.project?.name}</p>
+                              </div>
+                              <span
+                                className="ml-2 shrink-0 rounded px-2 py-0.5 text-[10px] font-bold text-white"
+                                style={{ backgroundColor: t.status?.color || "#64748b" }}
+                              >
+                                {t.status?.name}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })()}
+
           {tab === "workspaces" && (
             <WorkspacesView
               workspaces={workspaceList.length > 0 ? workspaceList : workspaces}
@@ -1230,6 +1314,121 @@ export default function TaskApp() {
               </div>
 
               <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">
+                <h3 className="mb-3 text-sm font-bold">Profile Details</h3>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setProfileSavedMsg("");
+                    try {
+                      await authApi.updateProfile({
+                        name: effectiveProfileName.trim(),
+                        username: effectiveProfileUsername.trim(),
+                        email: effectiveProfileEmail.trim(),
+                      });
+                      setProfileName(null);
+                      setProfileUsername(null);
+                      setProfileEmail(null);
+                      await refreshSession();
+                      setProfileSavedMsg("Profile updated.");
+                    } catch (err) {
+                      setProfileSavedMsg(err instanceof Error ? err.message : "Could not update profile.");
+                    }
+                  }}
+                  className="space-y-2.5 text-xs"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={effectiveProfileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    placeholder="Full Name"
+                    className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                  />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      required
+                      value={effectiveProfileUsername}
+                      onChange={(e) => setProfileUsername(e.target.value)}
+                      placeholder="Username"
+                      className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={effectiveProfileEmail}
+                      onChange={(e) => setProfileEmail(e.target.value)}
+                      placeholder="Email"
+                      className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-emerald-600">{profileSavedMsg}</span>
+                    <button type="submit" className="rounded-xl bg-[#5b4ee4] px-3 py-1.5 font-semibold text-white">
+                      Save Profile
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">
+                <h3 className="mb-3 text-sm font-bold">Change Password</h3>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setPasswordSavedMsg("");
+                    try {
+                      const res = await authApi.updatePassword({
+                        current_password: currentPassword,
+                        password: newPassword,
+                        password_confirmation: confirmPassword,
+                      });
+                      setCurrentPassword("");
+                      setNewPassword("");
+                      setConfirmPassword("");
+                      setPasswordSavedMsg(res.message);
+                    } catch (err) {
+                      setPasswordSavedMsg(err instanceof Error ? err.message : "Could not update password.");
+                    }
+                  }}
+                  className="space-y-2.5 text-xs"
+                >
+                  <input
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Current password"
+                    className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                  />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="password"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password"
+                      className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                    />
+                    <input
+                      type="password"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Confirm new password"
+                      className="h-9 w-full rounded-xl border border-slate-300 bg-transparent px-3 dark:border-slate-700"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-emerald-600">{passwordSavedMsg}</span>
+                    <button type="submit" className="rounded-xl bg-[#5b4ee4] px-3 py-1.5 font-semibold text-white">
+                      Update Password
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-[#111625]">
                 <div className="mb-2 flex items-center gap-2">
                   <Server className="h-4 w-4 text-[#5b4ee4]" />
                   <h3 className="text-sm font-bold">Laravel API Connection</h3>
@@ -1275,8 +1474,8 @@ export default function TaskApp() {
           {[
             { id: "home" as TabId, label: "Home", icon: Home },
             { id: "my-tasks" as TabId, label: "Tasks", icon: ListChecks },
+            { id: "schedule" as TabId, label: "Calendar", icon: CalendarDays },
             { id: "projects" as TabId, label: "Projects", icon: Folder },
-            { id: "workspaces" as TabId, label: "Spaces", icon: Layers },
             { id: "settings" as TabId, label: "Settings", icon: Settings },
           ].map((item) => {
             const Icon = item.icon;

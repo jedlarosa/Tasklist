@@ -42,6 +42,9 @@ class TaskResource extends JsonResource
                 'id' => $this->project->id,
                 'name' => $this->project->name,
                 'color' => $this->project->color,
+                'lists' => $this->project->relationLoaded('lists')
+                    ? $this->project->lists->map(fn ($l) => ['id' => $l->id, 'name' => $l->name])->values()->all()
+                    : null,
             ]),
             'list' => $this->whenLoaded('list', fn () => [
                 'id' => $this->list->id,

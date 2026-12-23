@@ -44,7 +44,7 @@ class TaskController extends Controller
 
         $tasks = Task::with([
             'status',
-            'project:id,name,color',
+            'project:id,workspace_id,owner_id,name,color',
             'list:id,name',
             'assignees:id,name,username,profile_picture',
             'tags:id,name,color',
@@ -87,7 +87,7 @@ class TaskController extends Controller
 
         $tasksQuery = Task::with([
             'status',
-            'project:id,name,color',
+            'project:id,workspace_id,owner_id,name,color',
             'list:id,name',
             'creator:id,name,username,profile_picture',
             'assignees:id,name,username,profile_picture',

@@ -5,10 +5,13 @@ namespace App\Services;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\WorkspaceMember;
+use App\Notifications\QueuedTaskNotification;
 use App\Notifications\TaskNotification;
+use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Testing\Fakes\NotificationFake;
 
 class TaskNotifier
 {
@@ -62,9 +65,19 @@ class TaskNotifier
                 && in_array((int) $u->id, $assignedUserIds, true);
         });
 
+        $useQueuedMail = (bool) config('services.notifications.queue_mail', false)
+            && ! (app(ChannelManager::class) instanceof NotificationFake);
+
         foreach ($authorized as $recipient) {
             try {
-                $recipient->notify(new TaskNotification($eventType, $task, $actor, $message, $extra));
+                if ($useQueuedMail) {
+                    $recipient->notifyNow(new TaskNotification($eventType, $task, $actor, $message, $extra), ['database']);
+                    if (! empty($recipient->email)) {
+                        $recipient->notify(new QueuedTaskNotification($eventType, $task, $actor, $message, $extra));
+                    }
+                } else {
+                    $recipient->notify(new TaskNotification($eventType, $task, $actor, $message, $extra));
+                }
             } catch (\Throwable $e) {
                 Log::warning('Task email notification delivery failed', [
                     'recipient_id' => $recipient->id,

@@ -8,29 +8,32 @@ import { ApiError, getApiBaseUrl, setApiBaseUrl } from "@/lib/api";
 export default function AuthScreen() {
   const { login, register } = useAuth();
 
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
   const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
   const [showServerConfig, setShowServerConfig] = useState(false);
 
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setNotice("");
     setSubmitting(true);
     setApiBaseUrl(serverUrl);
 
     try {
       if (mode === "login") {
         await login(username.trim(), password);
-      } else {
+      } else if (mode === "register") {
         await register({
           name: name.trim(),
           username: username.trim(),
@@ -39,6 +42,23 @@ export default function AuthScreen() {
           password_confirmation: passwordConfirmation,
           workspace_name: workspaceName.trim() || undefined,
         });
+      } else if (mode === "forgot") {
+        const { authApi } = await import("@/lib/api");
+        const res = await authApi.forgotPassword(email.trim());
+        setNotice(res.message || "Reset link sent to your email.");
+        setMode("reset");
+      } else if (mode === "reset") {
+        const { authApi } = await import("@/lib/api");
+        const res = await authApi.resetPassword({
+          token: resetToken.trim(),
+          email: email.trim(),
+          password,
+          password_confirmation: passwordConfirmation,
+        });
+        setNotice(res.message || "Password reset! You can sign in now.");
+        setPassword("");
+        setPasswordConfirmation("");
+        setMode("login");
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -88,9 +108,10 @@ export default function AuthScreen() {
             onClick={() => {
               setMode("login");
               setError("");
+              setNotice("");
             }}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
-              mode === "login"
+              mode === "login" || mode === "forgot" || mode === "reset"
                 ? "bg-white text-slate-900 shadow-xs dark:bg-[#1c2336] dark:text-white"
                 : "text-slate-500"
             }`}
@@ -102,6 +123,7 @@ export default function AuthScreen() {
             onClick={() => {
               setMode("register");
               setError("");
+              setNotice("");
             }}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "register"
@@ -137,51 +159,76 @@ export default function AuthScreen() {
           </div>
         )}
 
+        {notice && (
+          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+            {notice}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === "register" && (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Jed La Rosa"
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@cyberwrath.tech"
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
-                />
-              </div>
-            </>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Full Name
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Jed La Rosa"
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
+              />
+            </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              {mode === "login" ? "Email or Username" : "Username"}
-            </label>
-            <input
-              type="text"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={mode === "login" ? "jed@cyberwrath.tech" : "jed"}
-              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
-            />
-          </div>
+          {(mode === "register" || mode === "forgot" || mode === "reset") && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@cyberwrath.tech"
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
+              />
+            </div>
+          )}
+
+          {mode === "reset" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Reset Token (from email link)
+              </label>
+              <input
+                type="text"
+                required
+                value={resetToken}
+                onChange={(e) => setResetToken(e.target.value)}
+                placeholder="Paste reset token..."
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
+              />
+            </div>
+          )}
+
+          {(mode === "login" || mode === "register") && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {mode === "login" ? "Email or Username" : "Username"}
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={mode === "login" ? "jed@cyberwrath.tech" : "jed"}
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
+              />
+            </div>
+          )}
 
           {mode === "register" && (
             <div>
@@ -198,21 +245,23 @@ export default function AuthScreen() {
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
-            />
-          </div>
+          {mode !== "forgot" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {mode === "reset" ? "New Password" : "Password"}
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm focus:border-[#5b4ee4] focus:outline-hidden dark:border-slate-700"
+              />
+            </div>
+          )}
 
-          {mode === "register" && (
+          {(mode === "register" || mode === "reset") && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Confirm Password
@@ -237,8 +286,54 @@ export default function AuthScreen() {
               ? "Connecting..."
               : mode === "login"
                 ? "Sign In with Sanctum"
-                : "Create Account"}
+                : mode === "register"
+                  ? "Create Account"
+                  : mode === "forgot"
+                    ? "Send Password Reset Email"
+                    : "Reset Password"}
           </button>
+
+          <div className="flex items-center justify-between pt-1 text-[11px]">
+            {mode === "login" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("forgot");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className="font-semibold text-[#5b4ee4] hover:underline"
+                >
+                  Forgot password?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("reset");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className="text-slate-500 hover:underline dark:text-slate-400"
+                >
+                  Have a token?
+                </button>
+              </>
+            )}
+            {(mode === "forgot" || mode === "reset") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError("");
+                  setNotice("");
+                }}
+                className="font-semibold text-[#5b4ee4] hover:underline"
+              >
+                ← Back to Sign In
+              </button>
+            )}
+          </div>
         </form>
 
         <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">

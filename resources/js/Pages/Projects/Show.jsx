@@ -34,14 +34,31 @@ export default function Show({
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaultStatus, setCreateDefaultStatus] = useState(null);
   const [listModalOpen, setListModalOpen] = useState(false);
+  const [manageListsOpen, setManageListsOpen] = useState(false);
+  const [editingListId, setEditingListId] = useState(null);
+  const [editingListName, setEditingListName] = useState('');
+  const [editingListDescription, setEditingListDescription] = useState('');
   const [membersModalOpen, setMembersModalOpen] = useState(false);
+  const [overrideMember, setOverrideMember] = useState(null);
+  const [overrideAllow, setOverrideAllow] = useState([]);
+  const [overrideDeny, setOverrideDeny] = useState([]);
   const [editProjectOpen, setEditProjectOpen] = useState(false);
+  const [saveViewModalOpen, setSaveViewModalOpen] = useState(false);
+  const [saveViewName, setSaveViewName] = useState('');
+  const [saveViewShared, setSaveViewShared] = useState(false);
+  const [selectedSavedViewId, setSelectedSavedViewId] = useState('');
 
   // Filters
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(t);
+  }, [search]);
   const [filterStatus, setFilterStatus] = useState('');
   const [filterPriority, setFilterPriority] = useState('');
   const [filterAssignee, setFilterAssignee] = useState('');
+  const [filterTag, setFilterTag] = useState('');
   const [filterList, setFilterList] = useState(activeListId ? String(activeListId) : '');
   const [groupBy, setGroupBy] = useState('status');
   const [sortBy, setSortBy] = useState('position');
@@ -66,13 +83,14 @@ export default function Show({
       if (filterStatus && String(t.status_id) !== filterStatus) return false;
       if (filterPriority && t.priority !== filterPriority) return false;
       if (filterAssignee && !(t.assignees || []).some((a) => String(a.id) === filterAssignee)) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (filterTag && !(t.tags || []).some((tg) => String(tg.id) === filterTag)) return false;
+      if (debouncedSearch.trim()) {
+        const q = debouncedSearch.toLowerCase();
         if (!t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q)) return false;
       }
       return true;
     });
-  }, [tasks, filterList, filterStatus, filterPriority, filterAssignee, search]);
+  }, [tasks, filterList, filterStatus, filterPriority, filterAssignee, filterTag, debouncedSearch]);
 
   const handleTaskUpdated = (updated) => {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
@@ -90,17 +108,28 @@ export default function Show({
     router.reload({ only: ['tasks'], onSuccess: (page) => setTasks(page.props.tasks || []) });
   };
 
-  const saveCurrentView = async () => {
-    const name = prompt('Saved view name:');
-    if (!name?.trim()) return;
+  const saveCurrentView = async (e) => {
+    e.preventDefault();
+    if (!saveViewName.trim()) return;
     await axios.post('/api/saved-views', {
-      name: name.trim(),
+      name: saveViewName.trim(),
       project_id: project.id,
       view_type: viewMode,
-      filters: { status: filterStatus, priority: filterPriority, assignee: filterAssignee, list: filterList, search },
+      filters: { status: filterStatus, priority: filterPriority, assignee: filterAssignee, tag: filterTag, list: filterList, search },
       sort: { sortBy },
       group_by: groupBy,
+      is_shared: saveViewShared,
     });
+    setSaveViewName('');
+    setSaveViewShared(false);
+    setSaveViewModalOpen(false);
+    router.reload({ only: ['savedViews'] });
+  };
+
+  const deleteSavedView = async (id) => {
+    if (!id || !confirm('Delete this saved view?')) return;
+    await axios.delete(`/api/saved-views/${id}`);
+    setSelectedSavedViewId('');
     router.reload({ only: ['savedViews'] });
   };
 
@@ -110,10 +139,33 @@ export default function Show({
     setFilterStatus(f.status || '');
     setFilterPriority(f.priority || '');
     setFilterAssignee(f.assignee || '');
+    setFilterTag(f.tag || '');
     setFilterList(f.list || '');
     setSearch(f.search || '');
     setGroupBy(view.group_by || 'status');
     setSortBy(view.sort?.sortBy || 'position');
+  };
+
+  const OVERRIDE_PERMS = [
+    'create_lists',
+    'edit_lists',
+    'create_tasks',
+    'edit_tasks',
+    'delete_tasks',
+    'assign_tasks',
+    'change_task_status',
+    'manage_task_comments',
+    'manage_task_attachments',
+  ];
+
+  const moveListOrder = (idx, dir) => {
+    const lists = [...(project.lists || [])];
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= lists.length) return;
+    [lists[idx], lists[targetIdx]] = [lists[targetIdx], lists[idx]];
+    router.post(`/projects/${project.id}/lists/reorder`, {
+      list_ids: lists.map((l) => l.id),
+    });
   };
 
   const defaultQuickListId = filterList ? Number(filterList) : project.lists?.[0]?.id || null;
@@ -176,6 +228,15 @@ export default function Show({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
                 >
                   <IconPlus className="h-3.5 w-3.5" /> List
+                </button>
+              )}
+              {(projectPermissions.can_edit_lists || projectPermissions.can_delete_lists) && (
+                <button
+                  type="button"
+                  onClick={() => setManageListsOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/[0.04]"
+                >
+                  Manage Lists
                 </button>
               )}
               {projectPermissions.can_create_tasks && (
@@ -295,6 +356,18 @@ export default function Show({
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
             </select>
+            {tags.length > 0 && (
+              <select
+                value={filterTag}
+                onChange={(e) => setFilterTag(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="">Tag</option>
+                {tags.map((tg) => (
+                  <option key={tg.id} value={tg.id}>{tg.name}</option>
+                ))}
+              </select>
+            )}
 
             {viewMode === 'list' && (
               <>
@@ -321,24 +394,38 @@ export default function Show({
             )}
 
             {savedViews.length > 0 && (
-              <select
-                onChange={(e) => {
-                  const v = savedViews.find((sv) => String(sv.id) === e.target.value);
-                  if (v) applySavedView(v);
-                }}
-                defaultValue=""
-                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              >
-                <option value="">Saved Views...</option>
-                {savedViews.map((sv) => (
-                  <option key={sv.id} value={sv.id}>{sv.name}</option>
-                ))}
-              </select>
+              <div className="inline-flex items-center gap-1">
+                <select
+                  value={selectedSavedViewId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedSavedViewId(id);
+                    const v = savedViews.find((sv) => String(sv.id) === id);
+                    if (v) applySavedView(v);
+                  }}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="">Saved Views...</option>
+                  {savedViews.map((sv) => (
+                    <option key={sv.id} value={sv.id}>{sv.name}</option>
+                  ))}
+                </select>
+                {selectedSavedViewId && (
+                  <button
+                    type="button"
+                    onClick={() => deleteSavedView(selectedSavedViewId)}
+                    className="h-8 rounded-lg border border-rose-200 px-2 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 dark:border-rose-500/30"
+                    title="Delete selected saved view"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             )}
 
             <button
               type="button"
-              onClick={saveCurrentView}
+              onClick={() => setSaveViewModalOpen(true)}
               className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
             >
               Save View
@@ -455,31 +542,128 @@ export default function Show({
       {/* Project Members Modal */}
       <Modal
         isOpen={membersModalOpen}
-        onClose={() => setMembersModalOpen(false)}
+        onClose={() => {
+          setMembersModalOpen(false);
+          setOverrideMember(null);
+        }}
         title="Project Members & Access"
-        subtitle="Manage per-project roles for workspace members."
+        subtitle="Manage per-project roles and custom permission overrides."
       >
         <div className="max-h-56 space-y-2 overflow-y-auto">
           {(project.members || []).map((m) => (
-            <div key={m.id} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
-              <div>
-                <p className="font-semibold text-slate-900 dark:text-white">{m.name}</p>
-                <p className="text-[11px] text-slate-400">{m.email}</p>
+            <div key={m.id} className="space-y-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-white">{m.name}</p>
+                  <p className="text-[11px] text-slate-400">{m.email}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {m.id === project.owner_id ? (
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize dark:bg-slate-800 dark:text-slate-300">
+                      {m.role} (Owner)
+                    </span>
+                  ) : (
+                    <>
+                      <select
+                        value={m.role}
+                        onChange={(e) =>
+                          router.post(`/projects/${project.id}/members`, {
+                            user_id: m.id,
+                            role: e.target.value,
+                            permission_overrides: m.permission_overrides || null,
+                          })
+                        }
+                        className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      >
+                        <option value="admin">Admin</option>
+                        <option value="manager">Manager</option>
+                        <option value="member">Member</option>
+                        <option value="viewer">Viewer</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (overrideMember?.id === m.id) {
+                            setOverrideMember(null);
+                          } else {
+                            setOverrideMember(m);
+                            setOverrideAllow(m.permission_overrides?.allow || []);
+                            setOverrideDeny(m.permission_overrides?.deny || []);
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-[#5b4ee4] hover:underline"
+                      >
+                        Overrides
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
+                        className="text-[11px] font-semibold text-rose-500 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize dark:bg-slate-800 dark:text-slate-300">
-                  {m.role}
-                </span>
-                {m.id !== project.owner_id && (
-                  <button
-                    type="button"
-                    onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
-                    className="text-[11px] font-semibold text-rose-500 hover:underline"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
+
+              {overrideMember?.id === m.id && (
+                <div className="space-y-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Individual Overrides (Allow / Deny)
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {OVERRIDE_PERMS.map((perm) => {
+                      const state = overrideAllow.includes(perm)
+                        ? 'allow'
+                        : overrideDeny.includes(perm)
+                          ? 'deny'
+                          : 'inherit';
+                      return (
+                        <div key={perm} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1 dark:bg-white/[0.03]">
+                          <span className="truncate text-[11px]">{perm}</span>
+                          <select
+                            value={state}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setOverrideAllow((prev) => next === 'allow' ? [...new Set([...prev, perm])] : prev.filter((x) => x !== perm));
+                              setOverrideDeny((prev) => next === 'deny' ? [...new Set([...prev, perm])] : prev.filter((x) => x !== perm));
+                            }}
+                            className="h-6 rounded border border-slate-200 bg-white px-1 text-[10px] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          >
+                            <option value="inherit">Role Default</option>
+                            <option value="allow">Force Allow</option>
+                            <option value="deny">Force Deny</option>
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOverrideMember(null)}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] dark:border-slate-700"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        router.post(`/projects/${project.id}/members`, {
+                          user_id: m.id,
+                          role: m.role,
+                          permission_overrides: { allow: overrideAllow, deny: overrideDeny },
+                        });
+                        setOverrideMember(null);
+                      }}
+                      className="rounded-lg bg-[#5b4ee4] px-3 py-1 text-[11px] font-semibold text-white"
+                    >
+                      Save Overrides
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -550,14 +734,23 @@ export default function Show({
               <option value="archived">Archived</option>
             </select>
           </div>
-          <div className="flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={() => router.post(`/projects/${project.id}/template`, { name: `${project.name} Template` })}
-              className="text-xs font-semibold text-[#5b4ee4] hover:underline"
-            >
-              Save as Template
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => router.post(`/projects/${project.id}/template`, { name: `${project.name} Template` })}
+                className="text-xs font-semibold text-[#5b4ee4] hover:underline"
+              >
+                Save as Template
+              </button>
+              <button
+                type="button"
+                onClick={() => router.post(`/projects/${project.id}/duplicate`)}
+                className="text-xs font-semibold text-slate-700 hover:underline dark:text-slate-300"
+              >
+                Duplicate Project
+              </button>
+            </div>
             {projectPermissions.can_delete_project && (
               <button
                 type="button"
@@ -578,6 +771,168 @@ export default function Show({
             </button>
             <button type="submit" className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white">
               Save
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Manage Lists Modal */}
+      <Modal
+        isOpen={manageListsOpen}
+        onClose={() => {
+          setManageListsOpen(false);
+          setEditingListId(null);
+        }}
+        title="Manage Project Lists"
+        subtitle="Rename, reorder, archive, or delete lists in this project."
+      >
+        <div className="space-y-2.5">
+          {(project.lists || []).map((list, idx) => (
+            <div key={list.id} className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+              {editingListId === list.id ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    router.put(
+                      `/lists/${list.id}`,
+                      { name: editingListName, description: editingListDescription },
+                      { onSuccess: () => setEditingListId(null) }
+                    );
+                  }}
+                  className="space-y-2"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={editingListName}
+                    onChange={(e) => setEditingListName(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 text-xs dark:border-slate-700 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={editingListDescription}
+                    onChange={(e) => setEditingListDescription(e.target.value)}
+                    placeholder="Optional description..."
+                    className="h-8 w-full rounded-lg border border-slate-300 bg-transparent px-2.5 text-xs dark:border-slate-700 dark:text-white"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingListId(null)}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 dark:border-slate-700"
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="rounded-lg bg-[#5b4ee4] px-3 py-1 font-semibold text-white">
+                      Save
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">{list.name}</p>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {list.tasks_count ?? 0} tasks{list.description ? ` • ${list.description}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {projectPermissions.can_edit_lists && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveListOrder(idx, -1)}
+                          className="rounded border border-slate-200 px-1.5 py-0.5 disabled:opacity-30 dark:border-slate-700"
+                          title="Move up"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === (project.lists || []).length - 1}
+                          onClick={() => moveListOrder(idx, 1)}
+                          className="rounded border border-slate-200 px-1.5 py-0.5 disabled:opacity-30 dark:border-slate-700"
+                          title="Move down"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingListId(list.id);
+                            setEditingListName(list.name);
+                            setEditingListDescription(list.description || '');
+                          }}
+                          className="font-semibold text-[#5b4ee4] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            router.put(`/lists/${list.id}`, { name: list.name, is_archived: true })
+                          }
+                          className="text-slate-500 hover:underline"
+                        >
+                          Archive
+                        </button>
+                      </>
+                    )}
+                    {projectPermissions.can_delete_lists && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          confirm(`Delete list "${list.name}" and its tasks?`) &&
+                          router.delete(`/lists/${list.id}`)
+                        }
+                        className="font-semibold text-rose-500 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {/* Save View Modal */}
+      <Modal isOpen={saveViewModalOpen} onClose={() => setSaveViewModalOpen(false)} title="Save Project View">
+        <form onSubmit={saveCurrentView} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">View Name *</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={saveViewName}
+              onChange={(e) => setSaveViewName(e.target.value)}
+              placeholder="e.g. Sprint Bug Triage"
+              className="h-10 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-sm dark:border-slate-700 dark:text-white"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={saveViewShared}
+              onChange={(e) => setSaveViewShared(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-[#5b4ee4]"
+            />
+            Share this view with project teammates
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSaveViewModalOpen(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold dark:border-slate-700 dark:text-slate-300"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="rounded-xl bg-[#5b4ee4] px-4 py-2 text-xs font-semibold text-white">
+              Save View
             </button>
           </div>
         </form>

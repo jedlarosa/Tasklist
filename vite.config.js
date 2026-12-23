@@ -12,6 +12,23 @@ export default defineConfig({
         react(),
         tailwindcss(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    if (id.includes('node_modules/apexcharts') || id.includes('node_modules/react-apexcharts')) {
+                        return 'charts';
+                    }
+                    if (id.includes('node_modules/@fullcalendar')) {
+                        return 'calendar';
+                    }
+                    if (id.includes('node_modules/@dnd-kit')) {
+                        return 'dnd';
+                    }
+                },
+            },
+        },
+    },
     server: {
         watch: {
             ignored: ['**/storage/framework/views/**'],

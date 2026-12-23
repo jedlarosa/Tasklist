@@ -8,10 +8,12 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Dashboard;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WorkspaceController;
 use App\Http\Controllers\WorkspaceCredentialController;
+use App\Http\Middleware\EnsurePlatformAdmin;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -38,6 +40,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/inbox', [NotificationController::class, 'index'])->name('inbox.index');
     Route::post('/inbox/{id}/read', [NotificationController::class, 'markRead'])->name('inbox.read');
     Route::post('/inbox/read-all', [NotificationController::class, 'markAllRead'])->name('inbox.read_all');
+    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
 
     // Projects & Lists
     Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
@@ -45,11 +49,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
     Route::put('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
     Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
+    Route::post('/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
     Route::post('/projects/{project}/template', [ProjectController::class, 'storeTemplate'])->name('projects.template');
     Route::post('/projects/{project}/members', [ProjectController::class, 'addMember'])->name('projects.members.store');
     Route::delete('/projects/{project}/members/{user}', [ProjectController::class, 'removeMember'])->name('projects.members.destroy');
 
     Route::post('/projects/{project}/lists', [ProjectController::class, 'storeList'])->name('lists.store');
+    Route::post('/projects/{project}/lists/reorder', [ProjectController::class, 'reorderLists'])->name('lists.reorder');
     Route::put('/lists/{list}', [ProjectController::class, 'updateList'])->name('lists.update');
     Route::delete('/lists/{list}', [ProjectController::class, 'destroyList'])->name('lists.destroy');
 
@@ -67,7 +73,9 @@ Route::middleware('auth')->group(function () {
     Route::put('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'updateMemberRole'])->name('workspaces.members.update');
     Route::delete('/workspaces/{workspace}/members/{user}', [WorkspaceController::class, 'removeMember'])->name('workspaces.members.destroy');
     Route::post('/workspaces/{workspace}/roles', [WorkspaceController::class, 'storeRole'])->name('workspaces.roles.store');
+    Route::delete('/workspaces/{workspace}/roles/{role}', [WorkspaceController::class, 'destroyRole'])->name('workspaces.roles.destroy');
     Route::post('/workspaces/{workspace}/statuses', [WorkspaceController::class, 'storeStatus'])->name('workspaces.statuses.store');
+    Route::put('/workspaces/{workspace}/statuses/{status}', [WorkspaceController::class, 'updateStatus'])->name('workspaces.statuses.update');
     Route::delete('/workspaces/{workspace}/statuses/{status}', [WorkspaceController::class, 'deleteStatus'])->name('workspaces.statuses.destroy');
 
     // Workspace Credentials Vault
@@ -90,8 +98,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:6,1')
         ->name('verification.send');
 
-    // User directory & management
-    Route::resource('users', UserController::class)->names('users');
+    // User directory & management (platform administrators only)
+    Route::middleware(EnsurePlatformAdmin::class)->group(function () {
+        Route::resource('users', UserController::class)->names('users');
+    });
 
     Route::post('/logout', [Login::class, 'logout'])->name('logout');
 });
